@@ -57,14 +57,20 @@ def recall_caller(call_uuid: str) -> str | None:
     return entry[0] if entry else None
 
 
-def answer_xml(stream_url: str, phone: str | None) -> str:
+def answer_xml(stream_url: str, phone: str | None, record: bool = False) -> str:
     """Plivo XML that connects the call to our media WebSocket."""
+    # recordSession records the whole call in the background (no beep) and
+    # moves on to the Stream; stereo keeps caller and AI on separate channels.
+    # maxLength is set above TELEPHONY_MAX_CALL_SECONDS so it never cuts a call.
+    recording = ('  <Record recordSession="true" recordChannelType="stereo" fileFormat="mp3" '
+                 'maxLength="3600"/>\n') if record else ""
     # extraHeaders values may only be alphanumeric; it is a backup for the
     # caller number in case the answer request and stream land on different
     # processes.
     extra = f' extraHeaders="callerPhone{"=" + phone.lstrip("+") if phone else "=none"}"'
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n'
+        f'{recording}'
         f'  <Stream bidirectional="true" keepCallAlive="true" audioTrack="inbound" '
         f'contentType={quoteattr(f"{CONTENT_TYPE};rate={SAMPLE_RATE}")}{extra}>'
         f"{escape(stream_url)}</Stream>\n"

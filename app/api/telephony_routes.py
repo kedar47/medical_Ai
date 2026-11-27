@@ -228,7 +228,8 @@ async def plivo_answer(token: str, request: Request):
     remember_caller(call_uuid, raw_from)
     logger.info("telephony.plivo.answer call_ref=%s direction=%s phone_present=%s",
                 call_uuid, params.get("Direction"), bool(caller_phone(raw_from)))
-    return Response(answer_xml(_plivo_stream_url(s), caller_phone(raw_from)), media_type="application/xml")
+    return Response(answer_xml(_plivo_stream_url(s), caller_phone(raw_from), s.plivo_record_calls),
+                    media_type="application/xml")
 
 
 @router.websocket("/media")

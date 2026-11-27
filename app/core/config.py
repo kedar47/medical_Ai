@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     # token is the secret path segment of the answer URL and media WebSocket.
     plivo_stream_token: str = ""
     plivo_auth_id: str = ""  # Optional: reject streams from another Plivo account.
+    plivo_record_calls: bool = True  # Plivo records the whole call (Plivo console, kept 30 days).
 
     voice_enabled: bool = True
     voice_session_ttl_minutes: int = Field(default=30, ge=1)

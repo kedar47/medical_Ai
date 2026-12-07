@@ -134,6 +134,15 @@ def test_answer_xml_is_valid_and_escaped():
     assert [child.tag for child in root] == ["Stream", "Hangup"]
 
 
+def test_answer_xml_records_whole_call_before_stream():
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(answer_xml("wss://api.example.com/x", None, record=True))
+    assert [child.tag for child in root] == ["Record", "Stream", "Hangup"]
+    record = root.find("Record")
+    assert record.get("recordSession") == "true" and record.get("fileFormat") == "mp3"
+    assert int(record.get("maxLength")) > get_settings().telephony_max_call_seconds
+
+
 def test_answer_url_requires_token(client):
     assert client.post("/telephony/plivo/answer/wrong", data={"CallUUID": CALL}).status_code == 401
     response = client.post("/telephony/plivo/answer/" + TOKEN,

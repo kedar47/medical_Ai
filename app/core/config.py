@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     plivo_caller_id: str = ""  # Plivo number calls are placed from, E.164.
     plivo_api_base_url: str = "https://api.plivo.com"
     plivo_ring_timeout_seconds: int = Field(default=45, ge=5, le=120)
+    plivo_record_calls: bool = True  # Plivo records the whole call (Plivo console, kept 30 days).
 
     voice_enabled: bool = True
     voice_session_ttl_minutes: int = Field(default=30, ge=1)

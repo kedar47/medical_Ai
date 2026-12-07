@@ -245,7 +245,7 @@ async def plivo_answer(token: str, request: Request, factory=Depends(get_call_se
     remember_caller(call_uuid, raw_phone)
     logger.info("telephony.plivo.answer call_ref=%s direction=%s phone_present=%s outbound_link=%s",
                 call_uuid, params.get("Direction"), bool(caller_phone(raw_phone)), bool(bot_call_id))
-    return Response(answer_xml(_plivo_stream_url(s, bot_call_id), caller_phone(raw_phone)),
+    return Response(answer_xml(_plivo_stream_url(s, bot_call_id), caller_phone(raw_phone), s.plivo_record_calls),
                     media_type="application/xml")
 
 

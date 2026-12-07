@@ -1,7 +1,7 @@
 # CLAUDE.md — guide for Claude Code in this repository
 
 AI phone medicine-ordering agent: FastAPI + SQLAlchemy backend (`app/`), React
-dashboard (`frontend/`), phone calls via Plivo (live number) or Exotel
+dashboard (`frontend/`), phone calls via Plivo Audio Streaming, incoming and outbound
 (`app/api/telephony_routes.py`, `app/services/telephony/`),
 Sarvam AI speech-to-text with local Faster-Whisper backup, Kokoro voice.
 

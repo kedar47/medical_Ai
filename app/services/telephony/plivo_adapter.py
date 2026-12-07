@@ -4,8 +4,9 @@ Sources (2026-11-26):
 https://plivo.com/docs/voice-agents/audio-streaming/concepts/audio-streaming-reference
 https://plivo.com/docs/voice-agents/audio-streaming/xml/stream
 
-The media handler is written against Exotel's packet shape. `normalize`
-translates each Plivo packet into that shape (and mu-law into s16le PCM), and
+The media handler works on its own internal packet shape (event, stream_sid,
+media.payload as s16le PCM). `normalize` translates each Plivo packet into
+that shape (and mu-law into s16le PCM), and
 the outgoing methods build Plivo's playAudio / clearAudio / checkpoint. The
 order flow is unchanged.
 

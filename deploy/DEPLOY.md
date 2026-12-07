@@ -3,7 +3,7 @@
 | Subdomain | Serves |
 |---|---|
 | `medicalai.softgoway.com` | React dashboard, behind a demo password. `/api/*` is proxied to the backend with the dashboard token added server-side. |
-| `api.medicalai.softgoway.com` | FastAPI backend: `/docs`, `/health`, Exotel webhooks and the `/telephony/media` WebSocket. |
+| `api.medicalai.softgoway.com` | FastAPI backend: `/docs`, `/health`, Plivo answer/hangup URLs and the `/telephony/plivo/media/{token}` WebSocket. |
 
 Both run on **one Ubuntu VPS** (4 GB RAM minimum, 8 GB recommended, 20 GB disk).
 Shared/FTP hosting cannot run the backend (Python process, PostgreSQL, WebSockets,

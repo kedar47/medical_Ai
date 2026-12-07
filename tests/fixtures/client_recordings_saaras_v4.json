@@ -1,0 +1,70 @@
+{
+  "_about": "Real client call recordings (Downloads, 2026-11/12). Caller order turns cut by the live VAD (UtteranceBuffer, 25 s max) and transcribed by Sarvam saaras:v4, mode=transcribe, 2026-12-07. Segments holding the caller's name are left out. 'answers' are what the caller would say to each follow-up question; 'expected' is the final cart; 'named' must each appear in a reply (added, asked or reported as not added).",
+  "recordings": [
+    {
+      "id": "R1-fe9a1e60-seg1",
+      "audio": "fe9a1e60-6c6f-4613-aeae-25e1374dcac8.mp3",
+      "seconds": 19.7,
+      "transcript": "दो, 650 के दो पत्ते, सरफासिन तीन, डेक्सो रेंज सिरप दो, क्रीमाफिन प्लस की तीन बोतल, क्रीमाफिन फ्रेश के दो पत्ते, क्रीमाफिन एनो के दो, ड्यूफोलिक 150 ml की तीन, ओके, कंप्लीट।",
+      "answers": ["हाँ", "नहीं", "नहीं", "हाँ"],
+      "expected": [["MED-104706", 2, "STRIP"], ["MED-00023", 3, "BOTTLE"], ["MED-100034", 3, "BOTTLE"]],
+      "named": ["सरफासिन", "डेक्सो रेंज"]
+    },
+    {
+      "id": "R2-recording-seg1",
+      "audio": "recording.mp3",
+      "seconds": 17.1,
+      "transcript": "डोलो 650 के ढाई पैकेट, ब्रूफेन 200 के तीन पत्ते, सिरियन 500 के तीन पत्ते, ड्यूफालेक सिरप 150 ml की दो बोतल, सरफाइजिन तीन और लास्ट आइटम लिख लो मेरी क्रीमाफिन मिक्स वाली दो।",
+      "answers": ["मिक्स्ड फ्रूट", "दो बोतल"],
+      "expected": [["MED-00013", 3, "STRIP"], ["MED-100034", 2, "BOTTLE"], ["MED-00022", 2, "BOTTLE"]],
+      "named": ["DOLO-650 2.5", "सिरियन", "सरफाइजिन"]
+    },
+    {
+      "id": "R3-7926f5eb-seg6",
+      "audio": "7926f5ebf8f345c1f08cf12de85f1abn.mp3",
+      "seconds": 9.6,
+      "transcript": "लोलो 650 के 5 पत्ते, ब्रोफिन 400 के 4 पत्ते, पैरासेक्ट के 5 पत्ते।",
+      "answers": ["हाँ", "हाँ"],
+      "expected": [["MED-104706", 5, "STRIP"], ["MED-00014", 4, "STRIP"]],
+      "named": ["पैरासेक्ट"]
+    },
+    {
+      "id": "R4-ab9260f6-seg1",
+      "audio": "ab9260f6029423d5c8f94fa4f8621abm.mp3",
+      "seconds": 14.1,
+      "transcript": "रेपिड डी के दो पत्ते, रेपिड एल के तीन पत्ते, सुमो कोल्ड के दो पत्ते, स्विच एक्स आर 400 के तीन पत्ते, टेक्सिम ओ एफ के तीन पत्ते, जीथियम एक्स एल की दो बोतल।",
+      "answers": ["हाँ"],
+      "expected": [["MED-100569", 2, "STRIP"], ["MED-100577", 3, "STRIP"]],
+      "named": ["रेपिड डी", "रेपिड एल", "स्विच एक्स आर", "जीथियम एक्स एल"]
+    },
+    {
+      "id": "R1-live-plivo",
+      "audio": "fe9a1e60-6c6f-4613-aeae-25e1374dcac8.mp3",
+      "seconds": 19.7,
+      "transcript": "2.500 के 2 पत्ते, सरफासिन 3, डेक्सो रेंज सिरप 2, क्रीमाफिन प्लस की 3 बोतल, क्रीमाफिन फ्रेश के 2 पत्ते, क्रीमाफिन एनो के 2, ड्यूफालक 150ml की 3, ओके कंप्लीट।",
+      "_note": "The same clip replayed through the Plivo media stream (live VAD + Saaras v4) on 2026-12-07: DOLO heard as '2.500'. It was dropped without a word and '150ml की 3' was read as strength 150/3.",
+      "answers": ["नहीं", "नहीं"],
+      "expected": [["MED-00023", 3, "BOTTLE"], ["MED-100034", 3, "BOTTLE"]],
+      "named": ["2.500 के 2 पत्ते", "सरफासिन", "डेक्सो रेंज"]
+    },
+    {
+      "id": "R2-live-plivo",
+      "audio": "recording.mp3",
+      "seconds": 17.1,
+      "transcript": "टोलो 650 के ढाई पे आधी, ब्रूफेन 200 के तीन पत्ते, सिरियोन 500 के तीन पत्ते, ड्यूफालेक सिरप 150 ml की दो बोतल, सरफाइजेशन तीन और लास्ट आइटम लिख लो मेरी क्रीमाफिन मिक्स वाली दो।",
+      "_note": "Plivo media stream replay, 2026-12-07: the misheard DOLO part was glued to BRUFEN ('BRUFEN 2.5'), so BRUFEN 200 x3 was lost, and 'बस' to the CEROM question dropped the DUPHALAC said after it.",
+      "answers": ["नहीं", "बस", "मिक्स्ड फ्रूट", "दो बोतल"],
+      "expected": [["MED-00013", 3, "STRIP"], ["MED-100034", 2, "BOTTLE"], ["MED-00022", 2, "BOTTLE"]],
+      "named": ["DOLO 650", "CEROM 500", "सरफाइजेशन"]
+    },
+    {
+      "id": "R5-c6bebc37-seg1",
+      "audio": "c6bebc372ca668076a21539ac8bd1abi.mp3",
+      "seconds": 8.3,
+      "transcript": "मुझे ब्रुफिन 215 एस 4 स्टेप्स चाहिए।",
+      "answers": [],
+      "expected": [],
+      "named": []
+    }
+  ]
+}

@@ -94,4 +94,9 @@ DEFAULT_MEDICINE_ALIASES: dict[str, str] = {
     "सुमो कोल्ड": "SUMO COLD", "सूमो कोल्ड": "SUMO COLD", "sumo cold": "SUMO COLD", "sumocold": "SUMO COLD",
     "टैक्सिम ओएफ": "TAXIM-OF", "टेक्सिम ओएफ": "TAXIM-OF", "टैक्सिम ओ एफ": "TAXIM-OF", "टेक्सॉन ओएफ": "TAXIM-OF",
     "taxim of": "TAXIM-OF", "texon of": "TAXIM-OF", "taxim o f": "TAXIM-OF", "texim of": "TAXIM-OF",
+    # Call recording 2026-12-07: a six-medicine list said in one breath.
+    "क्रीमा फिन": "CREMAFFIN", "creamofin": "CREMAFFIN", "cream of in": "CREMAFFIN",
+    "दफालेग": "DUPHALAC", "डफालेक": "DUPHALAC", "duphalic": "DUPHALAC", "dufalic": "DUPHALAC",
+    "डुफलक": "DUPHALAC",
+    "दोलू": "DOLO 650",
 }

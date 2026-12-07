@@ -1,7 +1,7 @@
 """G.711 mu-law <-> 16-bit linear PCM (little-endian), 8 kHz telephone audio.
 
 Plivo recommends mu-law for its audio streams; the rest of the call pipeline
-works on s16le PCM (the Exotel format), so the Plivo adapter converts at the
+works on s16le PCM, so the Plivo adapter converts at the
 edge. Lookup tables keep each 20 ms frame conversion to one numpy index.
 """
 import numpy as np

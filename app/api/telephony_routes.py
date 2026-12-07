@@ -1,7 +1,8 @@
-"""Authenticated streaming and private demo monitoring.
+"""Plivo Audio Streaming and private demo monitoring.
 
-Exotel starts calls through authenticated WSS start events. No invented webhook
-signature or unauthenticated dynamic URL resolver is provided.
+Plivo cannot sign its requests to us with anything we can verify here, so the
+answer URL, hangup URL and media WebSocket all carry PLIVO_STREAM_TOKEN as a
+secret path segment. That path is never logged.
 """
 import asyncio
 import base64
@@ -9,11 +10,14 @@ import contextlib
 import hmac
 import json
 import logging
+import re
 import threading
 import time
+from urllib.parse import urlencode
+
 import anyio
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -31,10 +35,8 @@ from app.services.telephony.audio_bridge import (
     pcm_frames,
 )
 from app.services.telephony.call_manager import CallManager, TERMINAL
-from app.services.telephony.exotel_adapter import ExotelAdapter
-from app.services.telephony.exotel_client import outbound_config_issues
-from app.services.telephony.mock_adapter import MockAdapter
 from app.services.telephony.plivo_adapter import PlivoAdapter, answer_xml, caller_phone, remember_caller
+from app.services.telephony.plivo_client import outbound_config_issues
 from app.services.telephony.schemas import MockIncoming
 from app.services.telephony.speech import speech_parts
 
@@ -126,14 +128,12 @@ def manager(db=Depends(get_db)):
 @router.get("/status")
 def status(db=Depends(get_db)):
     s = get_settings()
-    configured = bool(
-        s.telephony_stream_token
-        and s.telephony_stream_username
-        and (s.telephony_provider == "mock" or s.exotel_account_sid)
-    )
+    live = s.telephony_provider == "plivo"
+    configured = s.telephony_provider == "mock" or bool(s.plivo_stream_token)
+    plivo_ready = bool(live and s.telephony_enabled and s.plivo_stream_token and s.telephony_public_base_url)
     live_connected = db.scalar(
         select(func.count()).select_from(CallLog).where(
-            CallLog.provider == "exotel",
+            CallLog.provider == "plivo",
             CallLog.stream_sid.is_not(None),
         )
     ) > 0
@@ -142,12 +142,12 @@ def status(db=Depends(get_db)):
         "provider": s.telephony_provider,
         "configured": configured,
         "simulated": s.telephony_provider == "mock",
-        "live_verified": live_connected and s.telephony_provider == "exotel",
-        "live_connected": live_connected and s.telephony_provider == "exotel",
-        "inbound_ready": configured and s.telephony_provider == "exotel" and bool(s.telephony_public_base_url),
-        "outbound_ready": s.telephony_provider == "exotel" and not outbound_config_issues(s),
-        "missing_configuration": outbound_config_issues(s) if s.telephony_provider == "exotel" else [],
-        "plivo_ready": bool(s.telephony_enabled and s.plivo_stream_token and s.telephony_public_base_url),
+        "live_verified": live_connected and live,
+        "live_connected": live_connected and live,
+        "inbound_ready": plivo_ready,
+        "outbound_ready": live and not outbound_config_issues(s),
+        "missing_configuration": outbound_config_issues(s) if live else [],
+        "plivo_ready": plivo_ready,
     }
 
 
@@ -177,25 +177,30 @@ def mock_incoming(payload: MockIncoming, service=Depends(manager)):
     return {"call_id": call.call_id, "simulated": True, "status": call.status}
 
 
-@router.post("/status-callback")
-async def status_callback(request: Request, token: str | None = Query(default=None), service=Depends(manager)):
+_REFERENCE = re.compile(r"[\w-]{1,128}")
+_BOT_CALL_ID = re.compile(r"call_[0-9a-f]{32}")
+
+
+async def _plivo_params(request: Request) -> dict:
+    params = dict(request.query_params)
+    if request.method == "POST":
+        params.update({key: value for key, value in (await request.form()).items() if isinstance(value, str)})
+    return params
+
+
+@router.api_route("/plivo/hangup/{token}", methods=["GET", "POST"])
+async def plivo_hangup(token: str, request: Request, service=Depends(manager)):
+    """Plivo hangup URL for outbound calls: ends calls that never streamed."""
     s = get_settings()
-    if not authorize(token, s.telephony_webhook_secret):
+    if not authorize(token, s.plivo_stream_token):
         raise HTTPException(401, "Authentication required")
-    content_type = request.headers.get("content-type", "")
-    if "json" in content_type:
-        try:
-            payload = await request.json()
-        except ValueError:
-            raise HTTPException(400, "Invalid callback payload")
-    else:
-        payload = dict(await request.form())
-    if not isinstance(payload, dict):
-        raise HTTPException(400, "Invalid callback payload")
-    reference = payload.get("CallSid")
-    if not isinstance(reference, str) or not 1 <= len(reference) <= 128:
+    params = await _plivo_params(request)
+    references = [params.get("CallUUID"), params.get("RequestUUID")]
+    references = [ref for ref in references if isinstance(ref, str) and _REFERENCE.fullmatch(ref)]
+    if not references:
         raise HTTPException(400, "Missing call reference")
-    service.apply_status(reference, payload.get("Status"), payload.get("EventType"))
+    service.apply_status(references, params.get("CallStatus"))
+    logger.info("telephony.plivo.hangup status=%s", params.get("CallStatus"))
     return {"received": True}
 
 
@@ -203,37 +208,45 @@ def get_call_session_factory():
     return SessionLocal
 
 
-def _plivo_stream_url(s) -> str:
+def _plivo_stream_url(s, bot_call_id=None) -> str:
     base = s.telephony_public_base_url.rstrip("/")
     if base.startswith("https://"):
         base = "wss://" + base[len("https://"):]
     else:
         base = "ws://" + base.removeprefix("http://")
-    return f"{base}/telephony/plivo/media/{s.plivo_stream_token}"
+    url = f"{base}/telephony/plivo/media/{s.plivo_stream_token}"
+    return f"{url}?{urlencode({'bot_call_id': bot_call_id})}" if bot_call_id else url
 
 
 @router.api_route("/plivo/answer/{token}", methods=["GET", "POST"])
-async def plivo_answer(token: str, request: Request):
+async def plivo_answer(token: str, request: Request, factory=Depends(get_call_session_factory)):
     """Plivo Answer URL: connect the call to the media WebSocket.
 
-    The secret path token plays the role of Exotel's stream password.
+    Outbound calls placed from the dashboard carry ?bot_call_id=, so the
+    stream joins the call record created when dialling.
     """
     s = get_settings()
     if not s.telephony_enabled or not s.telephony_public_base_url or not authorize(token, s.plivo_stream_token):
         raise HTTPException(401, "Authentication required")
-    params = dict(request.query_params)
-    if request.method == "POST":
-        params.update({key: value for key, value in (await request.form()).items() if isinstance(value, str)})
-    call_uuid, raw_from = params.get("CallUUID"), params.get("From")
-    remember_caller(call_uuid, raw_from)
-    logger.info("telephony.plivo.answer call_ref=%s direction=%s phone_present=%s",
-                call_uuid, params.get("Direction"), bool(caller_phone(raw_from)))
-    return Response(answer_xml(_plivo_stream_url(s), caller_phone(raw_from)), media_type="application/xml")
-
-
-@router.websocket("/media")
-async def media(ws: WebSocket, factory=Depends(get_call_session_factory)):
-    await run_media(ws, factory, None)
+    params = await _plivo_params(request)
+    call_uuid = params.get("CallUUID")
+    outbound = str(params.get("Direction", "")).lower() == "outbound"
+    # On an outbound call "From" is our own Plivo number; the customer is "To".
+    raw_phone = params.get("To") if outbound else params.get("From")
+    bot_call_id = params.get("bot_call_id")
+    if bot_call_id is not None:
+        if not _BOT_CALL_ID.fullmatch(bot_call_id) or not isinstance(call_uuid, str) or not _REFERENCE.fullmatch(call_uuid):
+            raise HTTPException(400, "Invalid call hint")
+        def link():
+            with factory() as db:
+                return CallManager(db, voice=False).link_outbound(bot_call_id, params.get("RequestUUID"), call_uuid)
+        if not await anyio.to_thread.run_sync(link):
+            raise HTTPException(409, "Call does not match the outbound request")
+    remember_caller(call_uuid, raw_phone)
+    logger.info("telephony.plivo.answer call_ref=%s direction=%s phone_present=%s outbound_link=%s",
+                call_uuid, params.get("Direction"), bool(caller_phone(raw_phone)), bool(bot_call_id))
+    return Response(answer_xml(_plivo_stream_url(s, bot_call_id), caller_phone(raw_phone)),
+                    media_type="application/xml")
 
 
 @router.websocket("/plivo/media/{token}")
@@ -253,43 +266,25 @@ async def run_media(ws: WebSocket, factory, plivo_token):
         CALL_SLOT.release()
 
 
-async def handle_media(ws: WebSocket, factory, plivo_token=None):
+async def handle_media(ws: WebSocket, factory, plivo_token):
     s = get_settings()
+    provider = "plivo"
     reasons = []
     if not s.telephony_enabled:
         reasons.append("disabled")
-    if plivo_token is not None:
-        # Plivo cannot send HTTP Basic auth; the secret path segment is checked.
-        provider = "plivo"
-        if not s.plivo_stream_token:
-            reasons.append("missing_plivo_token")
-        elif not authorize(plivo_token, s.plivo_stream_token):
-            reasons.append("auth_mismatch")
-    else:
-        provider = s.telephony_provider
-        expected = "Basic " + base64.b64encode(f"{s.telephony_stream_username}:{s.telephony_stream_token}".encode()).decode()
-        if not s.telephony_stream_username:
-            reasons.append("missing_stream_user")
-        if not s.telephony_stream_token:
-            reasons.append("missing_stream_token")
-        if s.telephony_provider == "exotel" and not s.exotel_account_sid:
-            reasons.append("missing_account_sid")
-        if not authorize(ws.headers.get("authorization"), expected):
-            reasons.append("auth_mismatch")
+    # Plivo cannot send HTTP auth; the secret path segment is checked.
+    if not s.plivo_stream_token:
+        reasons.append("missing_plivo_token")
+    elif not authorize(plivo_token, s.plivo_stream_token):
+        reasons.append("auth_mismatch")
     if reasons:
-        # The Plivo path carries the token, so the path is never logged.
-        logger.warning("telephony.media.rejected provider=%s reasons=%s auth_present=%s",
-                       provider, ",".join(reasons), bool(ws.headers.get("authorization")))
+        # The path carries the token, so it is never logged.
+        logger.warning("telephony.media.rejected provider=%s reasons=%s", provider, ",".join(reasons))
         await ws.close(code=1008)
         return
-    logger.info("telephony.media.accepted provider=%s sample_rate=%s",
-                provider, ws.query_params.get("sample-rate"))
-    if provider == "plivo":
-        adapter = PlivoAdapter(s.plivo_auth_id)
-    elif provider == "exotel":
-        adapter = ExotelAdapter(s.exotel_account_sid)
-    else:
-        adapter = MockAdapter()
+    logger.info("telephony.media.accepted provider=%s", provider)
+    # Plivo packets are translated to the handler's internal packet shape.
+    adapter = PlivoAdapter(s.plivo_auth_id)
     await ws.accept()
     cancelled = threading.Event()
     call_id, stream = None, None
@@ -312,6 +307,9 @@ async def handle_media(ws: WebSocket, factory, plivo_token=None):
     generation = 0
     sequence = 0
     incoming_sequence = -1
+    # Sequence numbers can count other events too, so "gaps" is a hint of
+    # missing audio, not proof; "stale" packets were repeated or late.
+    media_stats = {"packets": 0, "audio_bytes": 0, "gaps": 0, "stale": 0}
     packet = None
     turn_inflight = False
     terminal_reply = False
@@ -387,25 +385,22 @@ async def handle_media(ws: WebSocket, factory, plivo_token=None):
         nonlocal sequence, playback_frames_sent
         for payload in chunks:
             sequence += 1
-            message = adapter.media(stream, payload, sequence, minimal=s.exotel_minimal_media)
+            message = adapter.media(stream, payload, sequence)
             await send_ws(message, "media")
             playback_frames_sent += 1
             sent = playback_frames_sent
             if sent == 1:
-                decoded = base64.b64decode(payload)
+                pcm = base64.b64decode(payload)
+                sent_payload = message["media"]["payload"]
                 redacted = dict(message)
                 redacted["media"] = dict(message["media"])
-                redacted["media"]["payload"] = (
-                    f"<base64:{len(payload)} chars,hex:{decoded[:16].hex()}>"
-                )
+                redacted["media"]["payload"] = f"<base64:{len(sent_payload)} chars>"
                 logger.info("telephony.media.outgoing_first message=%s",
                             json.dumps(redacted, separators=(",", ":")))
-                logger.info("telephony.media.format_check event=%s stream_sid_match=%s raw_pcm=%s "
-                            "pcm_hex=%s payload_chars=%s frame_bytes=%s frame_multiple_320=%s "
-                            "keys=%s media_keys=%s",
-                            message.get("event"), message.get("stream_sid") == stream,
-                            decoded[:4] != b"RIFF", decoded[:16].hex(), len(payload), len(decoded),
-                            len(decoded) >= 3200 and len(decoded) % 320 == 0,
+                logger.info("telephony.media.format_check event=%s raw_pcm=%s pcm_bytes=%s "
+                            "pcm_multiple_320=%s payload_chars=%s keys=%s media_keys=%s",
+                            message.get("event"), pcm[:4] != b"RIFF", len(pcm),
+                            len(pcm) >= 3200 and len(pcm) % 320 == 0, len(sent_payload),
                             sorted(message), sorted(message["media"]))
             if sent == 1 or sent % 50 == 0:
                 logger.info("telephony.playback.frame_sent kind=%s index=%s sequence=%s payload_chars=%s "
@@ -531,7 +526,7 @@ async def handle_media(ws: WebSocket, factory, plivo_token=None):
                 meta = packet.get("start") if isinstance(packet.get("start"), dict) else {}
                 fmt = meta.get("media_format") if isinstance(meta.get("media_format"), dict) else {}
                 logger.info("telephony.media.start_packet account_match=%s encoding=%s sample_rate=%s channels=%s bit_rate=%s",
-                            meta.get("account_sid") == s.exotel_account_sid, fmt.get("encoding"),
+                            meta.get("account_sid") == s.plivo_auth_id, fmt.get("encoding"),
                             fmt.get("sample_rate"), fmt.get("channels"), fmt.get("bit_rate"))
                 reference, stream, phone = adapter.start(packet)
                 logger.info("telephony.media.start provider=%s call_ref=%s stream=%s phone_present=%s sample_rate=%s",
@@ -566,9 +561,17 @@ async def handle_media(ws: WebSocket, factory, plivo_token=None):
             if event == "media":
                 seq = int(packet.get("sequence_number", -1))
                 if seq <= incoming_sequence:
-                    raise ValueError("Out-of-order media")
+                    # A repeated or late packet: its audio is already in the
+                    # buffer (or too late to use). Skip it; the call goes on.
+                    media_stats["stale"] += 1
+                    logger.info("telephony.media.stale_packet sequence=%s last=%s", seq, incoming_sequence)
+                    continue
+                if incoming_sequence >= 0 and seq > incoming_sequence + 1:
+                    media_stats["gaps"] += seq - incoming_sequence - 1
                 incoming_sequence = seq
+                media_stats["packets"] += 1
                 audio = decode(packet.get("media", {}).get("payload"))
+                media_stats["audio_bytes"] += len(audio)
                 if greeting_active:
                     if playback and playback.done():
                         greeting_active = False
@@ -662,7 +665,7 @@ async def handle_media(ws: WebSocket, factory, plivo_token=None):
     except (ValueError, TypeError, KeyError, AttributeError, json.JSONDecodeError) as exc:
         stop_reason, error = "invalid_packet", "PROTOCOL"
         logger.warning("telephony.media.invalid_packet exception=%s message=%s packet=%s",
-                       type(exc).__name__, str(exc), sanitize_start_packet(packet, s.exotel_account_sid))
+                       type(exc).__name__, str(exc), sanitize_start_packet(packet, s.plivo_auth_id))
     except VoiceError:
         stop_reason, error = "voice_failure", "VOICE"
     except SQLAlchemyError:
@@ -698,6 +701,9 @@ async def handle_media(ws: WebSocket, factory, plivo_token=None):
                     "close_source=%s close_code=%s close_reason=%s",
                     "server_error" if error else stop_reason, stop_reason, error,
                     int((time.monotonic() - started) * 1000), close_source, close_code, close_reason)
+        logger.info("telephony.media.audio_stats packets=%s audio_s=%.1f sequence_gaps=%s stale=%s",
+                    media_stats["packets"], media_stats["audio_bytes"] / (RATE * 2),
+                    media_stats["gaps"], media_stats["stale"])
         close_code_sent = 1011 if error else 1000
         close_reason_sent = "server_error" if error else "normal"
         logger.info("telephony.media.close_sent code=%s reason=%s", close_code_sent, close_reason_sent)

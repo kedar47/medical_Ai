@@ -199,6 +199,10 @@ CANCEL_PHRASES = (
     "नहीं भेजो",
     "कैंसिल",
     "कैंसिल करो",
+    # Sarvam spellings of "cancel".
+    "कैंसल",
+    "केंसल",
+    "कैन्सल",
     "रद्द",
     "रद्द करो",
 )
@@ -768,10 +772,20 @@ def has_ambiguous_quantity(text: str) -> bool:
         if first is not None and second is not None and first != second:
             return True
 
+    befores = list(_QUANTITY_BEFORE_UNIT.finditer(cleaned))
+    # "ड्यूफालेक सिरप 150 ml की दो बोतल" (Saaras v4): "सिरप 150" is no count
+    # when a strength unit follows the number.
+    afters = [found for found in _QUANTITY_AFTER_UNIT.finditer(cleaned)
+              if not _STRENGTH_UNIT_AFTER.match(cleaned, found.end())]
+    # "डोलो 650 पत्ते दो": 650 is the strength, not a second count.
+    strengths = {
+        id(before) for before in befores
+        if any(_strength_then_unit_count(before, after) for after in afters)
+    }
     values = {
         value
-        for regex in (_QUANTITY_BEFORE_UNIT, _QUANTITY_AFTER_UNIT)
-        for found in regex.finditer(cleaned)
+        for found in befores + afters
+        if id(found) not in strengths
         if (value := _parse_quantity_value(found.group("qty"))) is not None
     }
     return len(values) > 1
@@ -817,30 +831,87 @@ def _unit_is_part_of_name(text: str, match) -> bool:
 
 def _first_unit_match(regex, text):
     for match in regex.finditer(text):
-        if not _unit_is_part_of_name(text, match):
-            return match
+        if _unit_is_part_of_name(text, match):
+            continue
+        if regex is _QUANTITY_AFTER_UNIT and _STRENGTH_UNIT_AFTER.match(text, match.end()):
+            continue  # "सिरप 150 ml": the strength, not a count of 150
+        return match
     return None
+
+
+# "क्रेमाफिन प्लस की तीन": a count word after के/की with no unit word. Number
+# words only: "मॉन्टेयर के 10" is the 10MG strength, not ten packs.
+_QUANTITY_AFTER_KE = re.compile(
+    rf"(?<!\S)(?:के|की|ke|ki)\s+(?P<qty>{_QUANTITY_PATTERN})(?!\S)"
+    # "डोलो की चार की जगह सात": the old count of a correction, not the new one.
+    rf"(?!\s+(?:की|के|का)?\s*(?:जगह|बजाय|jagah|jagha)(?!\S))",
+    re.IGNORECASE,
+)
+
+
+# "ड्यूफालक 150ml की 3" / "डोलो 650 के 2" (Saaras v4 writes digits): a small
+# number after के/की right behind the strength is the count. Without a
+# strength before it ("मॉन्टेयर के 10") the number stays the strength.
+_DIGIT_COUNT_AFTER_STRENGTH = re.compile(
+    r"(?<![\d.])\d{2,4}(?:\.\d+)?\s*(?:mg|ml|mcg|एमजी|एमएल)?\s+(?:के|की|का|ke|ki|ka)\s+"
+    r"(?P<qty>[1-9]\d?)(?![\d.])(?!\s*(?:mg|ml|mcg|एमजी|एमएल|जगह|बजाय|jagah)(?![^\W\d_]))",
+    re.IGNORECASE,
+)
+
+
+_STRENGTH_UNIT_AFTER = re.compile(
+    r"\s*(?:mg|ml|mcg|gm|g|एमजी|एम\s*जी|एमएल|एम\s*एल|मिलीग्राम|मिलीलीटर|ग्राम)(?![^\W\d_])", re.IGNORECASE)
+
+
+def _strength_then_unit_count(before, after) -> bool:
+    """"डोलो 650 पत्ते दो" (recording 2026-12-07): the number before the unit
+    is the strength and the count follows the unit. Never 650 strips.
+
+    Only a number above 100 (no valid count) is taken as the strength:
+    "5 स्ट्रिप दो" is "give 5 strips", since दो also means "give"."""
+    if before is None or after is None or before.start("unit") != after.start("unit"):
+        return False
+    first = before.group("qty")
+    return first.isdigit() and int(first) > 100
 
 
 def extract_quantity_unit(
     text: str,
 ) -> tuple[int | None, OrderUnit | None, str]:
     text = normalize_spoken_quantities(text)
-    candidates = []
-    for regex in (_QUANTITY_BEFORE_UNIT, _QUANTITY_AFTER_UNIT):
-        match = _first_unit_match(regex, text)
-        if match is not None:
-            candidates.append(match)
+    before = _first_unit_match(_QUANTITY_BEFORE_UNIT, text)
+    after = _first_unit_match(_QUANTITY_AFTER_UNIT, text)
+    candidates = [match for match in (before, after) if match is not None]
     if candidates:
         match = min(candidates, key=lambda item: item.start())
         if len(candidates) == 2 and candidates[1].start() < candidates[0].start() < candidates[1].end():
             match = candidates[0]  # "टैबलेट 5 स्ट्रिप": the unit after the number counts
+        if _strength_then_unit_count(before, after):
+            match = after
+            quantity = _parse_quantity_value(match.group("qty"))
+            unit = _unit_for_alias(match.group("unit"))
+            # The strength stays in the text for matching ("डोलो 650").
+            remaining = text[: match.start()] + " " + text[match.end() :]
+            return quantity, unit, remaining
         quantity = _parse_quantity_value(match.group("qty"))
         unit = _unit_for_alias(match.group("unit"))
         remaining = text[: match.start()] + " " + text[match.end() :]
         return quantity, unit, remaining
 
     match = _first_unit_match(_UNIT_ONLY, text)
+    counted = _QUANTITY_AFTER_KE.search(text)
+    if counted is None or _parse_quantity_value(counted.group("qty")) is None:
+        counted = _DIGIT_COUNT_AFTER_STRENGTH.search(text)
+    if counted is not None and _parse_quantity_value(counted.group("qty")) is not None:
+        quantity = _parse_quantity_value(counted.group("qty"))
+        remaining = text[: counted.start("qty")] + " " + text[counted.end("qty") :]
+        if match is None:
+            return quantity, None, remaining
+        unit = _unit_for_alias(match.group("unit"))
+        unit_match = _first_unit_match(_UNIT_ONLY, remaining)
+        if unit_match is not None:
+            remaining = remaining[: unit_match.start()] + " " + remaining[unit_match.end() :]
+        return quantity, unit, remaining
     if match is None:
         return None, None, text
     unit = _unit_for_alias(match.group("unit"))
@@ -950,6 +1021,24 @@ def mentions_last_item(text: str) -> bool:
     )
 
 
+# A bare yes is not a go-ahead when the same sentence asks for something:
+# "हाँ कैंसल कर दो", "हाँ डोलो हटा दो", "हाँ पैंटोसिड के चार पत्ते भी जोड़ दो"
+# right after the read-back confirmed the order.
+_WEAK_CONFIRM_PHRASES = (
+    "yes", "yes please", "ok", "okay", "haan", "han", "ha", "theek hai", "thik hai",
+    "हाँ", "हां", "ठीक है", "हो गया", "haan ji", "ji haan", "जी हाँ", "हाँ जी",
+)
+# Words that ask to add even next to an explicit "confirm": the read-back
+# follows the add, so nothing the caller asked for is dropped by confirming.
+# ("चाहिए" is not one: "X नहीं चाहिए, बाकी ऑर्डर रखो" keeps the order.)
+_STRONG_ADD_MARKERS = ("जोड़", "जोड", "जोड़ो", "ऐड", "add", "भी")
+
+
+def is_weak_confirm_only(normalized_text: str) -> bool:
+    strong = [phrase for phrase in CONFIRM_PHRASES if phrase not in _WEAK_CONFIRM_PHRASES]
+    return _contains_any(normalized_text, _WEAK_CONFIRM_PHRASES) and not _contains_any(normalized_text, tuple(strong))
+
+
 def _detect_intent(normalized_text: str, has_item_signal: bool) -> VoiceIntent:
     if _contains_any(normalized_text, CANCEL_PHRASES):
         return VoiceIntent.CANCEL_ORDER
@@ -957,7 +1046,16 @@ def _detect_intent(normalized_text: str, has_item_signal: bool) -> VoiceIntent:
         return VoiceIntent.END_CALL
     if _contains_any(normalized_text, SUMMARY_PHRASES):
         return VoiceIntent.SHOW_SUMMARY
-    if _contains_any(normalized_text, CONFIRM_PHRASES):
+    if _contains_any(normalized_text, CONFIRM_PHRASES) and not (
+        has_item_signal and _contains_any(normalized_text, _STRONG_ADD_MARKERS)
+    ) and not (
+        is_weak_confirm_only(normalized_text)
+        and (
+            _contains_any(normalized_text, REMOVE_PHRASES)
+            or _contains_any(normalized_text, UPDATE_PHRASES)
+            or (has_item_signal and _contains_any(normalized_text, _STRONG_ADD_MARKERS))
+        )
+    ):
         return VoiceIntent.CONFIRM_ORDER
     if _contains_any(normalized_text, HELP_PHRASES):
         return VoiceIntent.HELP

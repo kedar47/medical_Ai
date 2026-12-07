@@ -23,7 +23,7 @@ CALL = "12345678-1234-1234-1234-123456789abc"
 
 
 @pytest.fixture(autouse=True)
-def plivo_settings(monkeypatch):
+def plivo_settings(monkeypatch, telephony_settings):  # noqa: F811
     s = get_settings()
     monkeypatch.setattr(s, "plivo_stream_token", TOKEN)
     monkeypatch.setattr(s, "plivo_auth_id", "")

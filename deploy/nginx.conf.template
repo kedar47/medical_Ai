@@ -71,7 +71,7 @@ server {
 
 # ---------------------------------------------------------------------------
 # Public API: https://${API_DOMAIN}
-# Swagger docs at /docs, Exotel webhooks and the /telephony/media WebSocket.
+# Swagger docs at /docs, Plivo answer/hangup URLs and the /telephony/plivo/media WebSocket.
 # Dashboard routes here still require the bearer token.
 # ---------------------------------------------------------------------------
 server {

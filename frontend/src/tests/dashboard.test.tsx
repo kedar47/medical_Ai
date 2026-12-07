@@ -104,7 +104,7 @@ beforeEach(() => {
   vi.spyOn(api, "voiceStatus").mockResolvedValue(voiceStatus);
   vi.spyOn(api, "telephony").mockResolvedValue({
     enabled: false,
-    provider: "exotel",
+    provider: "plivo",
     configured: false,
     simulated: false,
     live_verified: false,
@@ -469,23 +469,23 @@ test("live calls accurately display disabled state", async () => {
 test("live dial stays disabled until outbound configuration is ready", async () => {
   vi.mocked(api.telephony).mockResolvedValue({
     enabled: true,
-    provider: "exotel",
+    provider: "plivo",
     configured: true,
     simulated: false,
     live_verified: false,
     outbound_ready: false,
-    missing_configuration: ["EXOTEL_API_KEY"],
+    missing_configuration: ["PLIVO_AUTH_TOKEN"],
   });
   mount(<Calls live />);
   expect(screen.getByRole("button", { name: "Dial now" })).toBeDisabled();
-  expect(await screen.findByText(/EXOTEL_API_KEY/)).toBeVisible();
+  expect(await screen.findByText(/PLIVO_AUTH_TOKEN/)).toBeVisible();
 });
 test("live dial passes an E.164 destination to the backend", async () => {
   const dial = vi.spyOn(api, "dialCall").mockResolvedValue({
     ...session,
     call_id: "call_live",
-    provider: "exotel",
-    provider_call_reference: "exotel-live",
+    provider: "plivo",
+    provider_call_reference: "plivo-live",
     voice_session_id: "voice_live",
     order_session_id: "session_live",
     customer_phone: "+919876543210",
@@ -499,7 +499,7 @@ test("live dial passes an E.164 destination to the backend", async () => {
   } as never);
   vi.mocked(api.telephony).mockResolvedValue({
     enabled: true,
-    provider: "exotel",
+    provider: "plivo",
     configured: true,
     simulated: false,
     live_verified: false,

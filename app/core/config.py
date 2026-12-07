@@ -32,18 +32,11 @@ class Settings(BaseSettings):
     dashboard_token: str = ""
 
     telephony_enabled: bool = False
-    telephony_provider: str = Field(default="exotel", pattern="^(exotel|mock)$")
+    # "plivo" for live calls; "mock" only enables the simulated incoming event.
+    telephony_provider: str = Field(default="plivo", pattern="^(plivo|mock)$")
     telephony_public_base_url: str = ""
-    telephony_webhook_secret: str = ""  # Reserved; no synthetic signature validation.
-    telephony_stream_username: str = ""
-    telephony_stream_token: str = ""
     telephony_monitor_token: str = ""
     telephony_demo_number: str = ""  # Configuration only; never evidence of activation.
-    exotel_account_sid: str = ""
-    exotel_api_key: str = ""
-    exotel_api_token: str = ""
-    exotel_api_base_url: str = "https://api.exotel.com"
-    exotel_caller_id: str = ""
     telephony_allowed_destinations: str = ""
     telephony_max_call_seconds: int = Field(default=600, ge=10, le=3600)
     telephony_silence_seconds: int = Field(default=45, ge=5, le=300)
@@ -51,11 +44,16 @@ class Settings(BaseSettings):
     telephony_end_silence_ms: int = Field(default=1600, ge=300, le=3000)
     telephony_turn_queue_size: int = Field(default=4, ge=2, le=16)
     greeting_delay_ms: int = Field(default=1500, ge=0, le=10000)
-    exotel_minimal_media: bool = True
-    # Plivo Audio Streaming. Runs alongside Exotel on its own routes; the
-    # token is the secret path segment of the answer URL and media WebSocket.
+    # Plivo. The stream token is the secret path segment of the answer URL,
+    # hangup URL and media WebSocket. Auth ID/token and caller ID are needed
+    # only for outbound calls; the Auth ID also rejects streams from any other
+    # Plivo account.
     plivo_stream_token: str = ""
-    plivo_auth_id: str = ""  # Optional: reject streams from another Plivo account.
+    plivo_auth_id: str = ""
+    plivo_auth_token: str = ""
+    plivo_caller_id: str = ""  # Plivo number calls are placed from, E.164.
+    plivo_api_base_url: str = "https://api.plivo.com"
+    plivo_ring_timeout_seconds: int = Field(default=45, ge=5, le=120)
 
     voice_enabled: bool = True
     voice_session_ttl_minutes: int = Field(default=30, ge=1)
@@ -70,7 +68,18 @@ class Settings(BaseSettings):
     sarvam_api_key: str = ""
     sarvam_stt_model: str = "saarika:v2.5"
     sarvam_stt_language: str = "unknown"
+    # saaras models only (ignored for saarika): transcribe | codemix | verbatim | translit.
+    sarvam_stt_mode: str = Field(default="transcribe", pattern="^(transcribe|codemix|verbatim|translit)$")
+    # saaras:v4 only: bias recognition toward the active catalogue's names.
+    # Off by default: on the client recordings (2026-12-07 benchmark) keyterms
+    # swapped unlisted names for listed ones ("Pilomin" -> PANTOCID), broke
+    # strengths ("डोलो 650" -> "2000") and, with codemix, returned the keyterm
+    # list instead of the speech. Matching stays strict on the text instead.
+    sarvam_keyterms_enabled: bool = False
     sarvam_timeout_seconds: float = Field(default=8.0, gt=0, le=30)
+    # Diagnostic only: log what speech-to-text heard (phone-like digits
+    # redacted). Off by default; transcripts can hold a caller's name.
+    voice_log_transcripts: bool = False
     voice_stt_model: str = "small"
     voice_stt_device: str = "cpu"
     voice_stt_compute_type: str = "int8"

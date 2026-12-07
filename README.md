@@ -6,9 +6,10 @@
 >
 > **Phone calls:** the live demo number +91 22 6987 4610 runs on Plivo Audio
 > Streaming (`app/services/telephony/plivo_adapter.py`, routes
-> `/telephony/plivo/answer/{token}` and `/telephony/plivo/media/{token}`).
-> Exotel (`/telephony/media`) still works. Settings: `PLIVO_STREAM_TOKEN` in
-> `.env.example`. Secrets (`.env`) come from the project owner, never from git.
+> `/telephony/plivo/answer/{token}`, `/telephony/plivo/hangup/{token}` and
+> `/telephony/plivo/media/{token}`). Exotel support was removed on 2026-12-07.
+> Outbound dialling uses the Plivo Call API (`plivo_client.py`). Settings:
+> `PLIVO_*` in `.env.example`. Secrets (`.env`) come from the project owner, never from git.
 
 ## React operator dashboard
 
@@ -48,8 +49,8 @@ See [setup and all-screen acceptance guide](docs/DASHBOARD.md),
   clarification). First model load adds ~6-7 s for STT and ~6 s for TTS unless
   `VOICE_PRELOAD_MODELS=true`.
 - Telephony streaming, outbound dial, status callback and transcript plumbing exist
-  and are unit-tested, but **live calling remains BLOCKED**: no Exotel account,
-  REST credentials, activated number, streaming entitlement, or public WSS endpoint.
+  and are unit-tested. Incoming calls run live on Plivo; outbound dialling needs
+  `PLIVO_AUTH_ID`, `PLIVO_AUTH_TOKEN` and `PLIVO_CALLER_ID`.
 - **Local software demo is ready; production/telephony is not.** Browser
   microphone testing with real speakers and a manual all-screen dashboard pass
   are still required.
@@ -62,8 +63,8 @@ See [current development status](docs/CURRENT_DEVELOPMENT_STATUS.md),
 
 ## Phase 4 status
 
-Phase 4 adds authenticated Exotel Voicebot and mock telephone transport, outbound
-Exotel dialling, status callbacks, persistent call/turn transcripts, PCM audio
+Phase 4 adds Plivo Audio Streaming and mock telephone transport, outbound
+Plivo dialling, hangup callbacks, persistent call/turn transcripts, PCM audio
 conversion, interruption controls and integrated correction guards. **Live telephone
 activation and all handset tests are BLOCKED:** no provider account/API credentials,
 activated number, streaming entitlement, or public endpoint is available. Existing
@@ -123,7 +124,7 @@ remain separate catalogue records.
 
 Not implemented:
 
-- Verified live PSTN calls; Exotel REST/WSS plumbing is present but provider activation is externally blocked.
+- Live verification of outbound Plivo dialling (code and unit tests only so far).
 - Medicine substitution, dosage recommendations, diagnosis, or medical advice.
 - Customer accounts, authentication, authorization, payments, delivery, or dashboards.
 - Pharmacy fulfilment actions beyond persisting an order for review.
@@ -807,9 +808,8 @@ model is needed.
 ## 15. Limitations and Future Work
 
 - Telephony transport, outbound dial, status callback and transcript code exist and
-  are unit-tested, but **live calling is BLOCKED** without Exotel
-  account/API credentials, an activated number/streaming entitlement, public WSS
-  endpoint, and real handset acceptance. No live call is claimed.
+  are unit-tested. Incoming calls run on Plivo; outbound Plivo dialling still
+  needs a live handset test.
 - The browser voice demo is turn-based HTTP, not real-time full-duplex streaming.
   Model instances are process-wide; run one API worker per model set unless a
   separate inference service or GPU capacity is provided.

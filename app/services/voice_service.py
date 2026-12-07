@@ -402,6 +402,14 @@ class VoiceService:
         )
         self._track_unresolved(state, payload.text, draft, language)
         draft = self._shorten_repeat(state, draft, language)
+        # One line per turn: where an item is in the pipeline. No phone, no name.
+        logger.info(
+            "voice.turn.state session=%s turn=%s intent=%s cart_items=%s pending=%s queued=%s "
+            "deferred=%s unresolved=%s",
+            voice.voice_session_id[-8:], voice.turn_count + 1, draft.intent.value,
+            len(voice.order_session.items), state.pending.kind if state.pending else "-",
+            len(state.queued), len(state.deferred), len(state.unresolved),
+        )
         voice.turn_count += 1
         voice.last_intent = draft.intent.value
         voice.state_json = state.model_dump_json()
@@ -553,8 +561,11 @@ class VoiceService:
                 ),
                 ready=stt_ready,
                 detail=(
-                    f"Model {self.settings.voice_stt_model} on "
-                    f"{self.settings.voice_stt_device}."
+                    (f"Sarvam {self.settings.sarvam_stt_model}"
+                     + (f" ({self.settings.sarvam_stt_mode})" if self.settings.sarvam_stt_model.startswith("saaras") else "")
+                     + f"; backup Whisper {self.settings.voice_stt_model} on {self.settings.voice_stt_device}.")
+                    if self.settings.voice_stt_provider == "sarvam" and self.settings.sarvam_api_key
+                    else f"Model {self.settings.voice_stt_model} on {self.settings.voice_stt_device}."
                 ),
             ),
             tts=VoiceComponentRead(
@@ -577,6 +588,13 @@ class VoiceService:
             ),
         )
 
+    # Only these end a spoken list early; anything else (an item not found,
+    # an unclear part) is reported and the next item still follows.
+    _LIST_STOPPING_INTENTS = frozenset({
+        VoiceIntent.CONFIRM_ORDER, VoiceIntent.CANCEL_ORDER, VoiceIntent.END_CALL,
+        VoiceIntent.SHOW_SUMMARY, VoiceIntent.UPDATE_ITEM, VoiceIntent.REMOVE_ITEM,
+    })
+
     _LIST_SEPARATOR = re.compile(
         r"\s*,\s*|(?<!\S)(?:and|aur|or|और|तथा|फिर|phir|साथ में|saath mein)(?!\S)",
         re.IGNORECASE,
@@ -588,34 +606,46 @@ class VoiceService:
         Only when every part names a different catalogue medicine; "BRUFEN
         400 और दो स्ट्रिप" stays one request.
         """
-        counted = list(self._COUNT_THEN_UNIT.finditer(text))
-        if self._LIST_SEPARATOR.search(text):
-            counted = []
-        if len(counted) >= 2:
-            # Live Exotel call 13:38: "सीरम 500 के 5 पत्ते टोलो 650 के 4 पत्ते
-            # ब्रोफिन 200 के 5 पत्ते ऐड कर दो" had no commas.
-            text = self._COUNT_THEN_UNIT.sub(lambda m: m.group(0) + ",", text)
-        if not self._LIST_SEPARATOR.search(text):
+        # Live Exotel call 13:38: "सीरम 500 के 5 पत्ते टोलो 650 के 4 पत्ते
+        # ब्रोफिन 200 के 5 पत्ते ऐड कर दो" had no commas. Recording 2026-12-07:
+        # "...सोरबिलाइन के तीन डेक्सोरेंज सिरप दो क्रेमाफिन प्लस की तीन बोतल..."
+        # also ends items with "के तीन" and "सिरप दो". Each count ends an item.
+        if is_correction_request(text) or self._CONTINUE_ORDER.search(text):
+            # "डोलो 650 की चार की जगह सात पत्ते" is one correction; "हाँ और
+            # दवा चाहिए ..." is split after that phrase is taken off.
             return None
-        parts = [p.strip(" ,.।") for p in self._LIST_SEPARATOR.split(text)]
+        if self._count_first(text):
+            # "दो स्ट्रिप डोलो 650, तीन स्ट्रिप पैंटोसिड, एक बोतल बिकोसूल": the
+            # count comes before its name, so an item starts at each count.
+            # Ending items after the count gave PANTOCID the "एक बोतल" of the
+            # next medicine.
+            marked = self._COUNT_UNIT_START.sub(",", text)
+        else:
+            marked = self._ITEM_END.sub(lambda m: m.group(0) + ",", text)
+        if not self._LIST_SEPARATOR.search(marked):
+            return None
+        parts = [p.strip(" ,.।") for p in self._LIST_SEPARATOR.split(marked)]
         parts = [self._mark_strengths(p) for p in parts if p]
-        if len(counted) >= 2 and len(parts) > 2 and extract_quantity_unit(parts[-1])[0] is None                 and not self.matching.suggestions_from_utterance(parts[-1]):
-            parts.pop()  # "... के 5 पत्ते, ऐड कर दो" / ", चाहिए"
-        if len(parts) > 2 and is_nothing_more(parts[-1]):
+        # "..., ओके कंप्लीट" / "..., ऐड कर दो" / ", चाहिए": not an item.
+        while len(parts) > 1 and self._is_list_filler(parts[-1]):
             parts.pop()
+        while len(parts) > 1 and self._is_list_filler(parts[0]):
+            parts.pop(0)
         if len(parts) > 2 and self._NAME_MARKER.search(parts[0]) and extract_quantity_unit(parts[0])[0] is None:
             parts.pop(0)  # "मेरा नाम हर्ष है, मुझे ... चाहिए": the name is taken separately
+        parts = self._merge_list_fragments(parts)
         if len(parts) < 2:
             return None
+        quantities = [extract_quantity_unit(part) for part in parts]
         named = [
             {normalize_text(c.medicine_name) for c in self.matching.suggestions_from_utterance(part)}
             for part in parts
         ]
-        counted = all(extract_quantity_unit(part)[0] is not None for part in parts)
-        if counted:
+        if any(quantity is not None for quantity, _, _ in quantities):
             # The client's sample call: "वेलेंटास 100 के 20 पत्ते, वेलेंटास
-            # 200 के 20 पत्ते, नेबी स्टार 5 के 50 पत्ते, ...". Each counted
-            # item is taken in turn; one not in the list is said so.
+            # 200 के 20 पत्ते, नेबी स्टार 5 के 50 पत्ते, ...". Each item is
+            # taken in turn: one not in the list is said so, one without a
+            # count is asked, and the rest of the list still follows.
             return parts
         if not all(named) or len(set().union(*named)) < sum(len(n) for n in named):
             return None
@@ -624,13 +654,123 @@ class VoiceService:
         joined_by_word = bool(re.search(r"(?<!\S)(?:and|aur|or|और|तथा|फिर|phir|साथ में|saath mein)(?!\S)", text, re.IGNORECASE))
         return parts if joined_by_word else None
 
-    _COUNT_THEN_UNIT = re.compile(
-        r"(?<!\S)(?:\d+|एक|दो|तीन|चार|पांच|पाँच|छह|सात|आठ|नौ|दस|ek|do|teen|char|paanch|one|two|three|four|five)\s+"
-        r"(?:पत्ते|पत्ता|पत्ती|पट्टे|स्ट्रिप|strips?|बोतल|बोतलें|बॉटल|bottles?|डिब्बे|डिब्बा|गोली|गोलियां|tablets?)(?=\s+\S)",
+    _COUNT_WORD = r"(?:एक|दो|तीन|चार|पांच|पाँच|छह|सात|आठ|नौ|दस|ek|do|teen|char|paanch|one|two|three|four|five)"
+    _PACK_WORD = (
+        r"(?:पत्ते|पत्ता|पत्ती|पट्टे|स्ट्रिप|strips?|बोतल|बोतलें|बॉटल|bottles?|डिब्बे|डिब्बा|गोली|गोलियां|tablets?)"
+    )
+    # Where one item of a spoken list ends, when more words follow:
+    # "के दो पत्ते" / "5 पत्ते", "की तीन" (no unit) and "सिरप दो" / "बोतल तीन"
+    # (unit first). Bare digits after के or a unit are strengths ("के 10",
+    # "सिरप 250"), never an item end.
+    _ITEM_END = re.compile(
+        rf"(?<!\S)(?:(?:\d+|{_COUNT_WORD})\s+{_PACK_WORD}(?!\s+{_COUNT_WORD}(?!\S))"
+        rf"|(?:के|की|ke|ki)\s+{_COUNT_WORD}(?!\s+(?:{_PACK_WORD}|\d))"
+        rf"|(?:{_PACK_WORD}|सिरप|syrup)\s+{_COUNT_WORD}(?!\s+(?:{_PACK_WORD}|\d)))(?=\s+\S)",
         re.IGNORECASE,
     )
+    _COUNT_UNIT_START = re.compile(rf"(?<!\S)(?=(?:\d+|{_COUNT_WORD})\s+{_PACK_WORD}(?!\S))", re.IGNORECASE)
+    _LEAD_IN_WORDS = frozenset(normalize_text(word) for word in (
+        "मुझे", "हमें", "मेरे", "को", "लिए", "please", "प्लीज़", "प्लीज", "जी", "हाँ", "हां", "ok", "ओके", "और",
+        "भैया", "भाई", "sir", "सर", "मैडम", "madam", "ये", "यह", "भेज", "दो", "दीजिए", "चाहिए", "i", "want", "need",
+    ))
+
+    def _count_first(self, text: str) -> bool:
+        """True when the list begins with count + unit before any name:
+        "मुझे दो पत्ते डोलो 650 और तीन पत्ते डाइजीन"."""
+        match = self._COUNT_UNIT_START.search(text)
+        if match is None:
+            return False
+        before = [w for w in normalize_text(text[:match.start()]).split() if w not in self._LEAD_IN_WORDS]
+        return not before and bool(re.search(rf"(?:{self._PACK_WORD})\s+[^\s,।]+", text[match.start():], re.IGNORECASE))
+
+    _LIST_FILLER_WORDS = frozenset(normalize_text(word) for word in (
+        "ओके", "ओक", "ok", "okay", "कंप्लीट", "कम्प्लीट", "complete", "completed", "बस", "इतना", "इतनी", "ही",
+        "ऐड", "add", "कर", "दो", "दीजिए", "दे", "देना", "चाहिए", "चाहिये", "जी", "हाँ", "हां", "thank", "you",
+        "थैंक", "यू", "धन्यवाद", "सब", "भी", "please", "प्लीज़", "प्लीज", "done", "that's", "all", "it",
+    ))
+
+    def _merge_list_fragments(self, parts: list[str]) -> list[str]:
+        """A part is an item when it names something and has a count, a
+        catalogue name or a count word ("सोरबिलाइन तीन"). Anything else
+        belongs to its neighbour: "BRUFEN 400 और दो स्ट्रिप" (a count with no
+        name), "ब्रूफेन दो पत्ते 400 वाला" (a strength said after the count)."""
+        items: list[str] = []
+        open_name = False  # the last item names a listed medicine but has no count yet
+        carry = ""
+        carry_counted = False
+        carry_named = False  # the carry has name words of its own
+        for part in parts:
+            quantity, _, remaining = extract_quantity_unit(part)
+            words = re.sub(rf"(?<!\S){self._COUNT_WORD}(?!\S)", " ", clean_medicine_query(remaining),
+                           flags=re.IGNORECASE)
+            listed = bool(self.matching.suggestions_from_utterance(part))
+            counted = quantity is not None or bool(
+                re.search(rf"(?<!\S){self._COUNT_WORD}(?!\S)", part, re.IGNORECASE)
+                # Saaras v4 writes the count as a digit: "सरफासिन 3".
+                or re.search(r"(?<![\d.])[1-9]\d?\s*[।.]?\s*$", part))
+            is_item = bool(words.strip()) and (counted or listed)
+            if is_item and not listed and open_name:
+                # "मुझे ब्रूफेन, 200, MG के 4 पत्ते": the count after a listed
+                # name with none of its own is that medicine's count.
+                is_item = False
+            if is_item:
+                if carry and ((carry_counted and counted) or carry_named):
+                    # Saaras v4: "दो, 650 के दो पत्ते, सरफासिन तीन": the nameless
+                    # "650 के दो पत्ते" is its own item (asked about), never glued
+                    # to the next one, which was then lost. Likewise a misheard
+                    # name ("टोलो 650 के ढाई पे आधी, ब्रूफेन 200 के तीन पत्ते"):
+                    # glued on, its numbers changed the BRUFEN item.
+                    items.append(carry)
+                    carry = ""
+                items.append(f"{carry} {part}".strip())
+                carry = ""
+                carry_counted = False
+                carry_named = False
+                open_name = listed and not counted
+            elif items:
+                items[-1] = f"{items[-1]} {part}"
+                open_name = open_name and not counted
+            else:
+                carry = f"{carry} {part}".strip()
+                carry_counted = carry_counted or counted
+                carry_named = carry_named or bool(words.strip())
+        if carry:
+            if not items:
+                return [carry]
+            items[-1] = f"{items[-1]} {carry}"
+        logger.info("voice.list.segments heard_parts=%s items=%s", len(parts), len(items))
+        return items
+
+    def _is_list_filler(self, part: str) -> bool:
+        """"ओके कंप्लीट" / "ऐड कर दो" at the end of a list is not a medicine."""
+        if is_nothing_more(part):
+            return True
+        words = normalize_text(part).split()
+        return bool(words) and all(word in self._LIST_FILLER_WORDS for word in words)
     _GLUED_DO_PATTE = re.compile(r"(?<!\S)(?:दुपत्ते|दुपत्ता|दोपत्ते|dupatte|dupatta|dopatte)(?!\S)", re.IGNORECASE)
     _UNIT_AFTER = r"\s*(?:के\s+|ke\s+)?(?:पत्ते|पत्ता|पत्ती|स्ट्रिप|strips?|patte|patta|बोतल|bottles?|गोली|goli|tablets?|डिब्बे|डिब्बा|box)(?!\w)"
+
+    _HINDI_DIGIT = {"एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5, "छह": 6, "छे": 6, "छः": 6,
+                    "छ": 6, "सात": 7, "आठ": 8, "नौ": 9}
+    _SPOKEN_HUNDREDS = re.compile(
+        r"(?<!\S)(?:(?P<half>डेढ़|ढाई)|(?P<mod>साढ़े|सवा|पौने)\s+(?P<base>\S+))\s+सौ(?!\S)"
+    )
+
+    def _spoken_hundreds_to_digits(self, text: str) -> str:
+        """Sarvam writes strengths as words (live recording 2026-12-07):
+        "साढ़े छे सौ" = 650, "डेढ़ सौ" = 150, "ढाई सौ" = 250 ("छह सौ पचास"
+        is left to split_spoken_hundreds).
+        A value over 100 is never an order count, so this only gives the
+        strength its digits; "साढ़े छे" alone is not touched."""
+        def value(match):
+            if match.group("half"):
+                return {"डेढ़": "150", "ढाई": "250"}[match.group("half")]
+            if match.group("mod"):
+                base = self._HINDI_DIGIT.get(match.group("base"))
+                if base is None:
+                    return match.group(0)
+                return str(base * 100 + {"साढ़े": 50, "सवा": 25, "पौने": -25}[match.group("mod")])
+        return self._SPOKEN_HUNDREDS.sub(value, text)
 
     def _normalize_heard(self, text: str) -> str:
         """Sarvam's ways of writing a phone order, put the way the parser expects.
@@ -642,6 +782,7 @@ class VoiceService:
         - "कैलपोल सिरप 250 एक बोतल": 250 is the listed strength, not a count.
         """
         text = self._GLUED_DO_PATTE.sub("दो पत्ते", text)
+        text = self._spoken_hundreds_to_digits(text)
         text = english_number_words_to_digits(text)
         tokens = text.split()
         if len(tokens) >= 2:
@@ -776,7 +917,29 @@ class VoiceService:
         )
         return self._quantity_prompt(candidate, pending.quantity, pending.unit, language)
 
-    _NAMED_NOT_FOUND = re.compile(r"([^।.?]+?) (?:हमारी लिस्ट में नहीं मिली|is not in our list)")
+    _NAMED_NOT_FOUND = re.compile(r"((?:[^।.?]|(?<=\d)\.(?=\d))+?) (?:हमारी लिस्ट में नहीं मिली|is not in our list)")
+
+    def _heard_name(self, part: str, language: str) -> str:
+        query = (self._parse_intent(part, language, None).medicine_query or "").strip()
+        query = " ".join(re.sub(rf"(?<!\S){self._COUNT_WORD}(?!\S)", " ", query, flags=re.IGNORECASE).split())
+        return query.upper() if query.isascii() else query
+
+    def _remember_unresolved(self, state, names) -> None:
+        for name in names:
+            if name and name not in state.unresolved:
+                state.unresolved = (state.unresolved + [name])[-20:]
+
+    def _abandon_queue(self, state, language: str, *, deferred: bool = False) -> None:
+        """Items of a spoken list that will not be asked about any more are
+        never dropped silently: the read-back names them as not added."""
+        names = [self._heard_name(part, language) for part in state.queued]
+        if deferred:
+            names += [d.medicine_name or "" for d in state.deferred]
+            state.deferred = []
+        if any(names):
+            logger.info("voice.queue.abandoned count=%s", len([n for n in names if n]))
+        self._remember_unresolved(state, names)
+        state.queued = []
 
     def _track_unresolved(self, state, heard: str, draft: TurnDraft, language: str) -> None:
         text = draft.assistant_text
@@ -789,7 +952,7 @@ class VoiceService:
             names = [query] if query else []
         for name in names:
             if name and name not in state.unresolved:
-                state.unresolved = (state.unresolved + [name])[-5:]
+                state.unresolved = (state.unresolved + [name])[-20:]
 
     def _shorten_repeat(self, state, draft: TurnDraft, language: str) -> TurnDraft:
         """The same "not found" / "unclear quantity" twice in a row: say it short.
@@ -942,9 +1105,17 @@ class VoiceService:
             if parts:
                 # Live call (the client): a whole list said while the AI was
                 # asking about MAXTRA P was refused as "unclear quantity".
+                if state.pending is not None:
+                    # The open question is not lost: a quantity question waits
+                    # its turn, an undecided choice is named in the read-back.
+                    if state.pending.medicine_id:
+                        self._defer(state, state.pending)
+                    elif state.pending.candidates:
+                        self._remember_unresolved(state, [state.pending.candidates[0].medicine_name])
                 state.pending = None
-                state.queued = parts[1:]
+                state.queued = parts[1:] + state.queued
                 text = parts[0]
+                logger.info("voice.list.split parts=%s queued=%s", len(parts), len(state.queued))
         in_list = bool(state.queued)
         before = len(voice.order_session.items)
         draft = self._fraction_strength_draft(state, text, language) or self._handle_text(
@@ -952,8 +1123,8 @@ class VoiceService:
         )
         said: list[str] = []
         while state.queued and voice.status == ACTIVE:
-            if draft.intent not in (VoiceIntent.ADD_ITEM, VoiceIntent.SELECT_CANDIDATE):
-                state.queued = []  # confirm, cancel, a correction...: start over
+            if draft.intent in self._LIST_STOPPING_INTENTS:
+                self._abandon_queue(state, language)  # confirm, cancel, a correction...: start over
                 break
             if state.pending is not None:
                 break  # a variant or quantity question first; the rest waits
@@ -998,6 +1169,8 @@ class VoiceService:
             return None
         labels = " / ".join(spoken_name(c, alternatives=mentioned) for c in mentioned)
         said = {"ढाई": "2.5", "डेढ़": "1.5"}.get(match.group(1), match.group(1))
+        # Named again in the read-back, like every other item not added.
+        self._remember_unresolved(state, [f"{names[0]} {said}"])
         return TurnDraft(
             intent=VoiceIntent.ADD_ITEM,
             language=language,
@@ -1021,6 +1194,8 @@ class VoiceService:
             if draft.assistant_text.startswith(skipped):
                 return skipped
         heard = (self._parse_intent(part, language, None).medicine_query or part).strip()
+        # "सोरबिलाइन तीन हमारी लिस्ट में नहीं मिली": say the name, not the count.
+        heard = " ".join(re.sub(rf"(?<!\S){self._COUNT_WORD}(?!\S)", " ", heard, flags=re.IGNORECASE).split()) or heard
         heard = heard.upper() if heard.isascii() else heard
         return _text(f"{heard} हमारी लिस्ट में नहीं मिली।", f"{heard} is not in our list.", language)
 
@@ -1077,7 +1252,7 @@ class VoiceService:
             # Live call: "कन्फर्म कर दूं।" saved the order. A question or "shall
             # I" is not a go-ahead: read the order and ask for a clear yes.
             state.pending = None
-            state.queued = []
+            self._abandon_queue(state, language)
             draft = self._show_summary(voice, state, language)
             return replace(draft, assistant_text=draft.assistant_text + _text(
                 " पक्का करने के लिए साफ़ बोलें: हाँ, कन्फर्म करो।",
@@ -1091,9 +1266,19 @@ class VoiceService:
         ):
             # Live call: "बस" while MAXTRA P's variant was asked repeated the
             # question. The caller is done: drop that item, read the order.
+            # It is named with the others not added (it was never declined).
+            pending = state.pending
+            open_names = ([f"{pending.medicine_name} {pending.description or ''}".strip()] if pending.medicine_name
+                          else [pending.candidates[0].medicine_name] if pending.candidates else [])
+            self._remember_unresolved(state, open_names)
             state.pending = None
-            state.deferred = []
-            state.queued = []
+            if state.queued:
+                # Recording R2 (Plivo stream): "बस" to CEROM's yes/no dropped
+                # the DUPHALAC the caller had named clearly in the same list.
+                # Only the asked item is dropped; the rest of the list goes on.
+                return TurnDraft(intent=VoiceIntent.ADD_ITEM, language=language,
+                                 assistant_text=_text("ठीक है, वह दवा नहीं जोड़ी।", "Okay, I did not add it.", language))
+            self._abandon_queue(state, language, deferred=True)
             draft = self._show_summary(voice, state, language)
             return replace(draft, assistant_text=_text(
                 "ठीक है, वह दवा नहीं जोड़ी। ", "Okay, I did not add it. ", language,
@@ -1138,6 +1323,10 @@ class VoiceService:
             )
 
         if state.pending is None and not voice.order_session.items and is_nothing_more(text):
+            if "दवा का नाम बताइए" in state.last_reply or "Please say its name" in state.last_reply:
+                # Plivo stream R5: "बस" again and again with nothing ordered got
+                # the same question every time. The caller is done: end the call.
+                return self._handle_end(voice, state, language)
             return TurnDraft(
                 intent=VoiceIntent.UNKNOWN,
                 language=language,
@@ -1603,9 +1792,24 @@ class VoiceService:
             if len(values) == 1:
                 value = next(iter(values))
                 owners = {normalize_text(c.medicine_name) for c in self._strength_candidates(value)}
-                if len(owners) == 1:
+                if len(owners) == 1 and self._name_could_be(text, next(iter(owners))):
                     return self._offer_by_strength(voice, state, value, language, quantity, unit, ask_first=True)
         return offer or self._not_found_draft(state, language)
+
+    def _name_could_be(self, text: str, owner: str) -> bool:
+        """The words said besides strength and count either are no name at all
+        ("दो, 650 के दो पत्ते") or sound like the owner ("दोनो 650" for DOLO
+        650). "स्विच एक्स आर 400" is another medicine, never BRUFEN 400."""
+        from app.services.matching_service import _score_text
+        _, _, remaining = extract_quantity_unit(text)
+        words = [w for w in clean_medicine_query(remaining).split()
+                 if not any(ch.isdigit() for ch in w)
+                 and not re.fullmatch(self._COUNT_WORD, w, re.IGNORECASE)
+                 and normalize_text(w) not in self._LIST_FILLER_WORDS | self._LEAD_IN_WORDS]
+        if not words:
+            return True
+        letters = " ".join(w for w in owner.split() if not any(ch.isdigit() for ch in w))
+        return _score_text(" ".join(words), {letters or owner}) >= 0.5
 
     def _add_candidate(
         self,
@@ -1750,7 +1954,7 @@ class VoiceService:
             d.medicine_id == pending.medicine_id for d in state.deferred
         ):
             return
-        state.deferred = (state.deferred + [pending.model_copy(update={"retries": 0})])[-2:]
+        state.deferred = (state.deferred + [pending.model_copy(update={"retries": 0})])[-20:]
 
     def _resume_deferred(self, state):
         if state.pending is not None or not state.deferred:
@@ -2508,6 +2712,87 @@ class VoiceService:
             voice, state, pending_candidate, quantity, unit, language
         )
 
+    def _correction_input(self, voice: VoiceSession, text: str) -> tuple[list[dict], str]:
+        """Cart items, and the text with spoken names written as in the cart.
+
+        The alias "डोलो" -> "DOLO 650" never matched the cart's "DOLO-650", so
+        "डोलो की मात्रा तीन कर दो" could not find the item."""
+        items = [{"id": i.id, "medicine_id": i.medicine_id,
+                  "medicine_name": i.medicine.medicine_name,
+                  "description": i.medicine.description} for i in voice.order_session.items]
+        from app.services.voice.intent import normalize_spoken_strengths
+        correction_text = normalize_spoken_strengths(text)
+        cart_names = {normalize_text(item["medicine_name"]): item["medicine_name"] for item in items}
+        for alias, target in sorted(self.matching._aliases().items(), key=lambda pair: -len(pair[0])):
+            name = cart_names.get(normalize_text(target))
+            if name is None:
+                continue
+            correction_text = re.sub(rf"(?<!\w){re.escape(alias)}(?!\w)", lambda _: name, correction_text, flags=re.IGNORECASE)
+        for normalized, name in cart_names.items():
+            # "DOLO 650" said for "DOLO-650", and "DOLO-650 650": the name once.
+            spaced = r"[\s-]*".join(re.escape(word) for word in normalized.split())
+            correction_text = re.sub(rf"(?<!\w){spaced}(?:\s+(?:{'|'.join(re.findall(r'[0-9]+', name)) or '(?!)'}))?(?!\w)",
+                                     lambda _: name, correction_text, flags=re.IGNORECASE)
+        return items, correction_text
+
+    def _detect_update(self, voice: VoiceSession, correction_text: str, items: list[dict]):
+        """detect_correction, plus a new count said without a unit
+        ("डोलो की मात्रा तीन कर दो"): the item keeps its own unit."""
+        result = detect_correction(correction_text, items)
+        if result.intent != "CLARIFY_QUANTITY":
+            return result
+        # "कर दो" is the verb, never the count 2.
+        base = " ".join(self._UPDATE_VERB.sub(" ", correction_text).split())
+        quantity, unit, _ = extract_quantity_unit(base)
+        if quantity is None:
+            quantity = extract_quantity(base)
+        if quantity is None or unit is not None:
+            return result
+        probe = detect_correction(f"{base} पत्ते कर दो", items)
+        if probe.intent != "UPDATE_ITEM" or probe.quantity != quantity:
+            return result
+        item = next(i for i in voice.order_session.items if i.id == probe.item_id)
+        return replace(probe, unit=item.unit.value if hasattr(item.unit, "value") else item.unit)
+
+    _UPDATE_JOINER = re.compile(r"\s*(?:,|।|(?<!\S)(?:और|and|aur)(?!\S))\s*", re.IGNORECASE)
+    _UPDATE_VERB = re.compile(r"(?<!\S)(?:कर\s+दो|कर\s+दीजिए|कर\s+दें|करो|करें|कीजिए|कर|kar\s+do|karo|kar|make)(?!\S)", re.IGNORECASE)
+
+    def _update_several(self, voice: VoiceSession, state: VoiceState, text: str, language: str) -> TurnDraft | None:
+        """"डोलो तीन पत्ते कर दो और डाइजीन दो पत्ते": one new quantity per
+        medicine. Applied only when every part names a different cart item
+        with its own count; anything unclear falls back to the one-item path."""
+        parts = [part for part in self._UPDATE_JOINER.split(text) if part.strip()]
+        if len(parts) < 2 or not voice.order_session.items:
+            return None
+        results = []
+        for part in parts:
+            if not self._UPDATE_VERB.search(part):
+                part = f"{part} कर दो"
+            items, correction_text = self._correction_input(voice, part)
+            result = self._detect_update(voice, correction_text, items)
+            if result.intent != "UPDATE_ITEM":
+                return None
+            results.append(result)
+        if len({result.item_id for result in results}) != len(results):
+            return None
+        order_session = None
+        for result in results:
+            order_session = self.orders.update_item(
+                voice.order_session.session_id, result.item_id,
+                OrderItemUpdate(quantity=result.quantity, unit=OrderUnit(result.unit) if result.unit else None))
+        state.guard.correction_completed()
+        state.summary_digest = None
+        state.pending = None
+        state.last_item_id = results[-1].item_id
+        updated = [next(i for i in order_session.items if i.id == result.item_id) for result in results]
+        said = "; ".join(f"{spoken_name(i)} {i.quantity} {_unit_label(i.unit, language)}" for i in updated)
+        return TurnDraft(
+            intent=VoiceIntent.UPDATE_ITEM,
+            language=language,
+            assistant_text=_text(f"आइटम अपडेट हो गए: {said}.", f"Updated the items: {said}.", language),
+            order_summary=self._safe_summary_from_session(order_session, language),
+        )
+
     def _handle_update(
         self,
         voice: VoiceSession,
@@ -2518,6 +2803,9 @@ class VoiceService:
     ) -> TurnDraft:
         state.guard.correction_started()
         state.summary_digest = None
+        several = self._update_several(voice, state, text, language)
+        if several is not None:
+            return several
         if has_ambiguous_quantity(text):
             summary = self.orders.get_summary(voice.order_session.session_id)
             return TurnDraft(
@@ -2526,19 +2814,11 @@ class VoiceService:
                 assistant_text=self._repeat_quantity_text(language),
                 order_summary=self._safe_summary(summary, language),
             )
-        items = [{"id": i.id, "medicine_id": i.medicine_id,
-                  "medicine_name": i.medicine.medicine_name,
-                  "description": i.medicine.description} for i in voice.order_session.items]
-        from app.services.voice.intent import normalize_spoken_strengths
-        correction_text = normalize_spoken_strengths(text)
-        draft_names = {normalize_text(item["medicine_name"]) for item in items}
-        for alias, target in sorted(self.matching._aliases().items(), key=lambda pair: -len(pair[0])):
-            if target in draft_names:
-                correction_text = re.sub(rf"(?<!\w){re.escape(alias)}(?!\w)", lambda _: target, correction_text, flags=re.IGNORECASE)
+        items, correction_text = self._correction_input(voice, text)
         swapped = self._replace_medicine(voice, state, text, items, language)
         if swapped is not None:
             return swapped
-        result = detect_correction(correction_text, items)
+        result = self._detect_update(voice, correction_text, items)
         if result.intent == "CLARIFY_MEDICINE":
             # "दोनों 650 की चार की जगह सात" (DOLO 650 misheard): a strength said
             # that exactly one order item has names that item.
@@ -2632,6 +2912,29 @@ class VoiceService:
 
     _INSTEAD = re.compile(r"\s*(?:की|के|का)?\s*(?:जगह|बजाय|jagah|jagha)\s*|\s+instead\s+of\s+", re.IGNORECASE)
 
+    def _replace_by_name(self, voice, state, parts: list[str], language: str) -> TurnDraft | None:
+        """"डोलो की जगह सैरिडॉन कर दो": the named order item is removed and the
+        new medicine is taken like any request (its count is asked if not
+        said, a variant is asked if unclear). A count swap ("चार की जगह सात")
+        names no new medicine and is left to the quantity correction."""
+        new_names = {normalize_text(c.medicine_name) for c in self.matching.suggestions_from_utterance(parts[1])}
+        old_names = {normalize_text(c.medicine_name) for c in self.matching.suggestions_from_utterance(parts[0])}
+        if not new_names or not old_names or new_names & old_names:
+            return None
+        old, _ = self._resolve_item(voice, state, parts[0], language)
+        if old is None:
+            return None
+        name = spoken_name(MedicineMatchCandidate(medicine_id=old.medicine_id, medicine_name=old.medicine.medicine_name,
+                                                  description=old.medicine.description, match_type="EXACT_NAME"))
+        self.orders.delete_item(voice.order_session.session_id, old.id)
+        state.guard.correction_completed()
+        state.summary_digest = None
+        state.pending = None
+        new_text = " ".join(self._UPDATE_VERB.sub(" ", parts[1]).split())
+        draft = self._handle_text(voice, state, new_text, language)
+        return replace(draft, intent=VoiceIntent.UPDATE_ITEM, assistant_text=_text(
+            f"{name} हटा दी। ", f"Removed {name}. ", language) + draft.assistant_text)
+
     def _replace_medicine(self, voice, state, text: str, items: list[dict], language: str) -> TurnDraft | None:
         """Live Exotel call 13:25: "ब्रोफिन 200 की जगह ब्रोफिन 400 दो पत्ते" kept
         BRUFEN 200 with a new count. A different strength after "की जगह" is a
@@ -2643,7 +2946,7 @@ class VoiceService:
         numbers = lambda s: {w for w in normalize_text(normalize_spoken_strengths(s)).split() if w.isdigit() and int(w) > limit}
         old_said, new_said = numbers(parts[0]), numbers(parts[1])
         if not old_said or not new_said or new_said <= old_said:
-            return None
+            return self._replace_by_name(voice, state, parts, language)
         owners = [i for i in items if old_said & description_strength_tokens(f"{i['medicine_name']} {i['description'] or ''}")]
         if len(owners) != 1:
             return None
@@ -2723,7 +3026,9 @@ class VoiceService:
         in_order = {normalize_text(i.medicine_name) for i in summary.items}
         state.unresolved = [
             name for name in state.unresolved
-            if not any(score >= 0.6 and normalize_text(c.medicine_name) in in_order
+            # 0.8: Plivo stream R4, "जीथियम एक्स एल" scores 0.69 against TAXIM-OF
+            # and was left out of the read-back although it was never added.
+            if not any(score >= 0.8 and normalize_text(c.medicine_name) in in_order
                        for c, score in self.matching.score_candidates(name, 1))
         ]
         if state.unresolved and summary.items:
@@ -2749,10 +3054,9 @@ class VoiceService:
         state: VoiceState,
         language: str,
     ) -> TurnDraft:
-        state.deferred = []
+        self._abandon_queue(state, language, deferred=True)
         if state.guard.pending_correction:
             state.pending = None
-            state.queued = []
             return self._show_summary(voice, state, language)
         if state.pending is not None:
             # Live call: Whisper heard "हाँ" as "CREMAFFIN", which opened a new
@@ -2762,7 +3066,6 @@ class VoiceService:
             dropped = state.pending.medicine_name or (
                 state.pending.candidates[0].medicine_name if state.pending.candidates else "")
             state.pending = None
-            state.queued = []
             draft = self._show_summary(voice, state, language)
             return replace(draft, assistant_text=_text(
                 f"{dropped} तय नहीं हुई, इसलिए नहीं जोड़ी। ", f"{dropped} was not decided, so it was not added. ", language,
@@ -3146,7 +3449,10 @@ class VoiceService:
                         return item, None
             return items[-1], None
 
-        normalized_text = normalize_text(text)
+        # Spoken names are read the same way as when adding (aliases, "DOLO 650"
+        # for "DOLO-650", fuzzy catalogue match). Live check 2026-12-07: "डोलो
+        # हटा दो" matched no cart name and removed the LAST item (DIGENE).
+        normalized_text = normalize_text(self._correction_input(voice, text)[1])
         name_matches = []
         for item in items:
             medicine_name = (
@@ -3157,8 +3463,31 @@ class VoiceService:
             normalized_name = normalize_text(medicine_name)
             if normalized_name and normalized_name in normalized_text:
                 name_matches.append(item)
+        mentioned = {normalize_text(c.medicine_name) for c in self.matching.suggestions_from_utterance(text)}
+        if not name_matches and mentioned:
+            name_matches = [item for item in items if item.medicine is not None
+                            and normalize_text(item.medicine.medicine_name) in mentioned]
+        if len(name_matches) > 1:
+            # "ब्रूफेन 400 हटा दो" with BRUFEN 200 and 400 in the order.
+            said = extract_strength_tokens(text)
+            by_strength = [item for item in name_matches if said and said & description_strength_tokens(
+                f"{item.medicine.medicine_name} {item.medicine.description or ''}")]
+            if len(by_strength) == 1:
+                name_matches = by_strength
         if len(name_matches) == 1:
             return name_matches[0], None
+        if not name_matches and mentioned:
+            # A medicine was named that is not in the order: never fall back
+            # to the last item.
+            names = ", ".join(sorted(name.upper() for name in mentioned))
+            return (
+                None,
+                _text(
+                    f"{names} आपके ऑर्डर में नहीं है। कौन सी दवा बदलनी या हटानी है?",
+                    f"{names} is not in your order. Which item should I change or remove?",
+                    language,
+                ),
+            )
         if len(name_matches) > 1:
             return (
                 None,
@@ -3577,7 +3906,12 @@ class VoiceService:
         from app.services.voice.stt import FasterWhisperSTT
         from app.services.voice.sarvam_stt import SarvamSTT
         if isinstance(self._stt, (FasterWhisperSTT, SarvamSTT)):
-            names = sorted({m.medicine_name for m in self.medicine_repository.list_all_active()})
+            active = self.medicine_repository.list_all_active()
+            names = sorted({m.medicine_name for m in active})
+            if isinstance(self._stt, SarvamSTT):
+                from app.services.voice.sarvam_stt import catalogue_keyterms
+                self._stt.set_keyterms(catalogue_keyterms(
+                    sorted((m.medicine_name, m.description) for m in active)))
             canonical = {normalize_text(name) for name in names}
             aliases = [alias for alias, target in self.matching._aliases().items() if target in canonical]
             self._stt.set_vocabulary(names + aliases)

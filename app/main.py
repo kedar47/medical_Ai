@@ -91,7 +91,7 @@ app = FastAPI(
         "Adds a browser-based Hindi/English/Hinglish voice layer with local "
         "speech recognition and synthesis on top of deterministic medicine "
         "matching, order drafts, explicit confirmation, and persisted orders. "
-        "Phase 4 adds authenticated Exotel Voicebot and mock telephony transport."
+        "Phase 4 adds Plivo Audio Streaming telephony (incoming and outbound calls)."
     ),
     lifespan=lifespan,
 )

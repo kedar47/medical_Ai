@@ -22,7 +22,8 @@ from app.services.voice_service import VoiceService, _as_utc
 
 logger = logging.getLogger(__name__)
 TERMINAL = {"COMPLETED", "DISCONNECTED", "FAILED"}
-PROVIDER_TERMINAL = {"completed", "failed", "busy", "no-answer", "no answer", "canceled"}
+# Plivo hangup CallStatus values (completed, busy, failed, timeout, no-answer, cancel).
+PROVIDER_TERMINAL = {"completed", "failed", "busy", "no-answer", "no answer", "timeout", "cancel", "canceled", "cancelled"}
 
 
 @lru_cache(maxsize=1)
@@ -162,7 +163,7 @@ class CallManager:
         return self.voice.awaiting_confirmation(call.voice_session_id)
 
     def start_outbound(self, customer_phone, language="hi", client=None):
-        from app.services.telephony.exotel_client import ExotelClient, outbound_config_issues
+        from app.services.telephony.plivo_client import PlivoClient, outbound_config_issues
 
         settings = get_settings()
         issues = outbound_config_issues(settings)
@@ -178,7 +179,7 @@ class CallManager:
         call_id = f"call_{uuid.uuid4().hex}"
         call = CallLog(
             call_id=call_id,
-            provider="exotel",
+            provider="plivo",
             provider_call_reference=f"pending_{uuid.uuid4().hex}",
             customer_phone=customer_phone,
             voice_session_id=session.voice_session_id,
@@ -188,7 +189,7 @@ class CallManager:
         self.db.add(call)
         self.db.commit()
         try:
-            provider = (client or ExotelClient(settings)).connect(
+            provider = (client or PlivoClient(settings)).connect(
                 customer_phone=customer_phone, call_id=call_id
             )
         except Exception:
@@ -230,20 +231,36 @@ class CallManager:
         )
         self.db.commit()
 
-    def apply_status(self, provider_reference, status, event_type=None):
+    def link_outbound(self, call_id, request_uuid, call_uuid):
+        """Plivo's Call API returns a RequestUUID; the stream later carries the
+        CallUUID. Swap the reference when the answer URL sees both, so the
+        stream start finds this call. Returns False when they do not match."""
+        call = self.db.scalar(select(CallLog).where(CallLog.call_id == call_id))
+        if call is None or call.provider != "plivo":
+            return False
+        if call.provider_call_reference == call_uuid:
+            return True
+        if call.provider_call_reference != request_uuid:
+            return False
+        call.provider_call_reference = call_uuid
+        self.db.commit()
+        return True
+
+    def apply_status(self, references, status):
+        """Apply a Plivo hangup callback. `references` holds the CallUUID and
+        RequestUUID: an unanswered outbound call still has the RequestUUID."""
         status = (status or "").strip().lower()
+        references = [ref for ref in references if isinstance(ref, str) and ref]
+        if not references:
+            return None
         call = self.db.scalar(
             select(CallLog).where(
-                CallLog.provider == "exotel",
-                CallLog.provider_call_reference == provider_reference,
+                CallLog.provider == "plivo",
+                CallLog.provider_call_reference.in_(references),
             )
         )
         if call is None:
             return None
-        if event_type == "answered" and call.status == "RINGING":
-            call.status = "CONNECTED"
-            self.db.commit()
-            return call
         if status in PROVIDER_TERMINAL and call.status not in TERMINAL:
             error = None if status == "completed" else "PROVIDER"
             self.finish(call.call_id, f"provider_{status}", error)

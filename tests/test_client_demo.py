@@ -277,3 +277,86 @@ def test_continuous_list_is_one_draft_then_confirmed(client, client_catalogue, d
     assert "कन्फर्म" in say(client, voice, "बस")["assistant_text"]
     assert say(client, voice, "हाँ")["status"] == "CONFIRMED"
     assert db_session.query(Order).count() == 1
+
+
+# ---- call recording 2026-12-07: six medicines said in one breath ------------
+# The caller listed DOLO 650, SORBILINE, DEXORANGE, CREMAFFIN PLUS, CREMAFFIN
+# "FRESH" and DUPHALAC 200ML, then "ओके, कंप्लीट". Only CREMAFFIN PLUS was
+# added (with 2 bottles instead of 3). Every medicine in the list must be
+# handled: listed ones added or asked, the rest said to be not in the list.
+
+DOLO_2 = ("MED-104706", 2, "STRIP")
+CREMAFFIN_PLUS_3 = ("MED-00023", 3, "BOTTLE")
+DUPHALAC_250_3 = ("MED-100035", 3, "BOTTLE")
+
+
+@pytest.mark.parametrize("heard", [
+    # commas, the shape Sarvam usually writes
+    "डोलो 650 दो पत्ते, सोरबिलाइन तीन, डेक्सोरेंज सिरप दो, क्रेमाफिन प्लस की तीन बोतल, "
+    "डुफालेक 200 एमएल की तीन, ओके कंप्लीट",
+    # no commas at all
+    "डोलो 650 के दो पत्ते सोरबिलाइन के तीन डेक्सोरेंज सिरप दो क्रेमाफिन प्लस की तीन बोतल "
+    "डुफालेक 200 एमएल की तीन ओके कंप्लीट",
+])
+def test_recording_whole_list_is_handled(client, client_catalogue, db_session, heard):
+    voice = session(client)
+    listed = say(client, voice, heard)
+    text = listed["assistant_text"]
+    assert "DOLO 650 की 2 स्ट्रिप जोड़ दी" in text
+    assert "सोरबिलाइन हमारी लिस्ट में नहीं मिली" in text
+    assert "डेक्सोरेंज हमारी लिस्ट में नहीं मिली" in text
+    assert "CREMAFFIN PLUS SYRUP 225ML की 3 बोतल जोड़ दी" in text
+    # 200ML is not listed: the size is asked, never guessed.
+    assert text.endswith("DUPHALAC SYRUP 150ML चाहिए, 250ML या 450ML?")
+    added = say(client, voice, "250")
+    assert cart(added) == [DOLO_2, CREMAFFIN_PLUS_3, DUPHALAC_250_3]
+    assert "3 आइटम" in added["assistant_text"]
+    readback = say(client, voice, "बस")["assistant_text"]
+    assert "सही हो तो कन्फर्म" in readback and db_session.query(Order).count() == 0
+    assert say(client, voice, "हाँ")["status"] == "CONFIRMED"
+    assert {(l.medicine_id, l.quantity) for l in db_session.query(Order).one().line_items} == {
+        (DOLO_2[0], 2), (CREMAFFIN_PLUS_3[0], 3), (DUPHALAC_250_3[0], 3)}
+
+
+@pytest.mark.parametrize("heard", [
+    "डोलो 650 के दो पत्ते, क्रेमाफिन प्लस की तीन, डुफालेक 250 की तीन",   # count with no unit
+    "डोलो 650 पत्ते दो, क्रेमाफिन प्लस बोतल तीन, डुफालेक 250 बोतल तीन",  # unit before count
+    "दोलू 650 के दो पत्ते, क्रीमा फिन प्लस की तीन बोतल, दफालेग 250 की तीन बोतल",  # recording spellings
+])
+def test_recording_list_shapes_add_every_item(client, client_catalogue, heard):
+    assert cart(say(client, session(client), heard)) == [DOLO_2, CREMAFFIN_PLUS_3, DUPHALAC_250_3]
+
+
+def test_recording_variant_question_keeps_the_rest_of_the_list(client, client_catalogue):
+    voice = session(client)
+    asked = say(client, voice, "डोलो 650 के दो पत्ते क्रेमाफिन की तीन बोतल डुफालेक 250 की तीन बोतल")
+    assert asked["assistant_text"].endswith("CREMAFFIN MINT PLAIN चाहिए, MIXED FRUIT या PLUS?")
+    # The caller's own choice; the 3 bottles said with the name are kept.
+    assert cart(say(client, voice, "प्लस")) == [DOLO_2, CREMAFFIN_PLUS_3, DUPHALAC_250_3]
+
+
+@pytest.mark.parametrize("heard", ["दोलू 650", "क्रीमा फिन", "दफालेग", "duphalic", "creamofin", "डुफलक"])
+def test_recording_spellings_are_heard(client, client_catalogue, heard):
+    reply = say(client, session(client), heard)["assistant_text"]
+    assert "हमारी लिस्ट में नहीं" not in reply and "नहीं मिली" not in reply
+
+
+# Real Sarvam transcript of the recording: strengths come back as Hindi words.
+def test_recording_sarvam_words_for_strengths(client, client_catalogue):
+    voice = session(client)
+    heard = ("डोलो साढ़े छे सौ के दो पत्ते, सर्फाइशन तीन, डेक्सो रेंज सायरप दो, क्रीमाफिन प्लस की तीन बटल, "
+             "डुफलक ढाई सौ एमएल की तीन, ओके कंप्लीट।")
+    reply = say(client, voice, heard)
+    text = reply["assistant_text"]
+    assert "सर्फाइशन हमारी लिस्ट में नहीं मिली" in text and "डेक्सो रेंज सायरप हमारी लिस्ट में नहीं मिली" in text
+    assert cart(reply) == [DOLO_2, CREMAFFIN_PLUS_3, DUPHALAC_250_3]
+
+
+def test_spoken_hundreds_become_strength_digits():
+    from app.services.voice_service import VoiceService
+    convert = VoiceService.__new__(VoiceService)._spoken_hundreds_to_digits
+    assert convert("साढ़े छे सौ") == "650"
+    assert convert("डेढ़ सौ एमएल") == "150 एमएल"
+    assert convert("ढाई सौ") == "250"
+    assert convert("सवा तीन सौ") == "325" and convert("पौने पांच सौ") == "475"
+    assert convert("साढ़े छे") == "साढ़े छे"  # no hundreds: left for the fraction rule

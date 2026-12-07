@@ -151,3 +151,45 @@ def test_summary_reads_back_name_and_quantity_before_explicit_approval(
     assert line_item.medicine_id == "MED-00014"
     assert line_item.quantity == 5
     assert line_item.unit == "STRIP"
+
+
+# Call recording 2026-12-07: counts said after the unit or after के/की.
+@pytest.mark.parametrize("text,expected", [
+    ("डोलो 650 पत्ते दो", (2, "STRIP")),       # never 650 strips
+    ("डुफालेक 250 बोतल तीन", (3, "BOTTLE")),
+    ("क्रेमाफिन प्लस की तीन", (3, None)),       # unit comes from the pack
+    ("क्रेमाफिन प्लस की तीन बोतल", (3, "BOTTLE")),
+    ("मॉन्टेयर के 10", (None, None)),           # 10MG is a strength, not a count
+    ("5 स्ट्रिप दो", (5, "STRIP")),             # दो = "give": still five
+])
+def test_count_after_unit_or_ke(text, expected):
+    from app.services.voice.intent import extract_quantity_unit
+    quantity, unit, _ = extract_quantity_unit(text)
+    assert (quantity, unit.value if unit else None) == expected
+
+
+def test_strength_before_unit_is_not_a_second_count():
+    from app.services.voice.intent import has_ambiguous_quantity
+    assert not has_ambiguous_quantity("डोलो 650 पत्ते दो")
+    assert has_ambiguous_quantity("डोलो 5 पत्ते दो")  # 5 or 2: asked again
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        # Saaras v4 writes counts as digits (Plivo stream replay, recording R1).
+        ("ड्यूफालक 150ml की 3", 3),
+        ("ड्यूफालक 150 ml की 3", 3),
+        ("डोलो 650 के 2", 2),
+        # Without a strength before it the number is the strength, not a count.
+        ("मॉन्टेयर के 10", None),
+        ("डोलो की 650", None),
+    ],
+)
+def test_digit_count_after_a_strength(text, expected):
+    from app.services.voice.intent import extract_quantity_unit, extract_strength_tokens
+
+    quantity, _, _ = extract_quantity_unit(text)
+    assert quantity == expected
+    if expected is not None:
+        assert str(expected) not in extract_strength_tokens(text)

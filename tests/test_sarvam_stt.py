@@ -25,7 +25,8 @@ class FakeWhisper:
 
 
 def settings():
-    return Settings(DATABASE_URL="sqlite://", sarvam_api_key="test-key", voice_stt_provider="sarvam")
+    return Settings(DATABASE_URL="sqlite://", sarvam_api_key="test-key", voice_stt_provider="sarvam",
+                    sarvam_stt_model="saarika:v2.5")
 
 
 def adapter(handler):
@@ -119,3 +120,63 @@ def test_other_language_guess_is_retried_as_hindi():
     stt, _ = adapter(handler)
     assert stt.transcribe(b"x", filename="a.wav").transcript == "हाँ"
     assert calls == [False, True]
+
+
+# ---- saaras:v4 (2026-12-07): mode, keyterms, v2.5 unchanged ---------------
+def _fields(model, **extra):
+    seen = {}
+
+    def handler(request):
+        seen["body"] = request.content.decode("utf-8", "replace")
+        return httpx.Response(200, json={"transcript": "डोलो 650 के 2 पत्ते", "language_code": "hi-IN",
+                                         "request_id": "r1", "language_probability": 0.9})
+
+    stt = SarvamSTT(Settings(DATABASE_URL="sqlite://", sarvam_api_key="k", voice_stt_provider="sarvam",
+                             sarvam_stt_model=model, **extra), FakeWhisper(),
+                    client=httpx.Client(transport=httpx.MockTransport(handler)))
+    stt.set_keyterms(["DOLO-650", "BRUFEN", "DUPHALAC SYP 150ML"])
+    result = stt.transcribe(b"RIFFdata", filename="turn.wav")
+    return seen["body"], result
+
+
+def _field(body, name):
+    import re
+    match = re.search(rf'name="{name}"\r\n\r\n(.*?)\r\n--', body, re.S)
+    return match.group(1) if match else None
+
+
+def test_saaras_v4_sends_mode_and_no_keyterms_by_default():
+    body, result = _fields("saaras:v4")
+    assert _field(body, "model") == "saaras:v4"
+    assert _field(body, "mode") == "transcribe"
+    assert _field(body, "keyterms") is None  # off by default: wrong-name substitutions
+    assert result.transcript == "डोलो 650 के 2 पत्ते" and result.language == "hi"
+
+
+def test_saaras_v4_keyterms_are_one_json_list_when_enabled():
+    import json
+    body, _ = _fields("saaras:v4", sarvam_keyterms_enabled=True, sarvam_stt_mode="codemix")
+    assert _field(body, "mode") == "codemix"
+    assert json.loads(_field(body, "keyterms")) == ["DOLO-650", "BRUFEN", "DUPHALAC SYP 150ML"]
+
+
+def test_saarika_gets_neither_mode_nor_keyterms():
+    body, _ = _fields("saarika:v2.5", sarvam_keyterms_enabled=True)
+    assert _field(body, "model") == "saarika:v2.5"
+    assert _field(body, "mode") is None and _field(body, "keyterms") is None
+
+
+def test_catalogue_keyterms_respect_sarvam_limits():
+    from app.services.voice.sarvam_stt import MAX_KEYTERM_CHARS, MAX_KEYTERMS, catalogue_keyterms
+    rows = [(f"MEDICINE NUMBER {i}", f"{i}MG TAB 10'S") for i in range(40)]
+    rows += [("DUPHALAC", "SYP 150ML"), ("DUPHALAC", "SYP 250ML"), ("X" * 90, "")]
+    terms = catalogue_keyterms(rows)
+    assert len(terms) <= MAX_KEYTERMS and all(len(t) <= MAX_KEYTERM_CHARS for t in terms)
+    assert len(set(terms)) == len(terms)
+    assert "DUPHALAC" in terms and not any("10'S" in t for t in terms)  # pack counts are never biased
+
+
+def test_catalogue_keyterms_name_variants_after_names():
+    from app.services.voice.sarvam_stt import catalogue_keyterms
+    terms = catalogue_keyterms([("DUPHALAC", "SYP 150ML"), ("DUPHALAC", "SYP 250ML"), ("DOLO-650", "TAB 15'S")])
+    assert terms == ["DUPHALAC", "DOLO-650", "DUPHALAC SYP 150ML", "DUPHALAC SYP 250ML"]

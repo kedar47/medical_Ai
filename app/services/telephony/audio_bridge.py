@@ -113,16 +113,38 @@ class UtteranceBuffer:
         self.max_frames = max(10, max_seconds * 10)
         self.pending = bytearray()
         self.audio = bytearray()
+        self.levels: list[float] = []  # RMS of each frame in self.audio
+        self.preroll: list[tuple[bytes, float]] = []
         self.silence = 0
         self.speaking = False
         self.last_voiced_bytes = 0
 
+    # A word's first sound ("द" of "दो", "स" of "सिरप") is often below the
+    # threshold: keep 200 ms before the onset so it reaches speech-to-text.
+    PREROLL_FRAMES = 2
+    # A list longer than max_seconds is cut at the quietest frame of its last
+    # 1.5 s (a pause between words), not in the middle of a medicine name.
+    CUT_SEARCH_FRAMES = 15
+
     def reset(self) -> None:
         self.pending.clear()
         self.audio.clear()
+        self.levels.clear()
+        self.preroll.clear()
         self.silence = 0
         self.speaking = False
         self.last_voiced_bytes = 0
+
+    def _cut_at_pause(self) -> bytes:
+        window = self.levels[-self.CUT_SEARCH_FRAMES:]
+        # The latest quietest frame: with no pause at all this is a plain cut.
+        quietest = len(window) - 1 - int(np.argmin(window[::-1]))
+        keep = len(window) - 1 - quietest  # frames after the pause start the next turn
+        cut = len(self.levels) - keep
+        turn = bytes(self.audio[: cut * FRAME_BYTES])
+        del self.audio[: cut * FRAME_BYTES]
+        del self.levels[:cut]
+        return turn
 
     def feed(self, pcm: bytes) -> tuple[list[bytes], bool]:
         self.pending.extend(pcm)
@@ -131,17 +153,30 @@ class UtteranceBuffer:
             frame = bytes(self.pending[:FRAME_BYTES])
             del self.pending[:FRAME_BYTES]
             values = np.frombuffer(frame, dtype="<i2").astype(np.float64)
-            voiced = float(np.sqrt(np.mean(values * values))) > self.threshold
+            level = float(np.sqrt(np.mean(values * values)))
+            voiced = level > self.threshold
             if voiced and not self.speaking:
                 self.speaking, onset = True, True
-            if self.speaking:
-                self.audio.extend(frame)
-                if voiced:
-                    voiced_bytes += FRAME_BYTES
-                self.silence = 0 if voiced else self.silence + FRAME_BYTES
-                if self.silence >= self.end_silence_frames * FRAME_BYTES or len(self.audio) >= self.max_frames * FRAME_BYTES:
-                    turns.append(bytes(self.audio))
-                    self.audio.clear()
+                for before, before_level in self.preroll:
+                    self.audio.extend(before)
+                    self.levels.append(before_level)
+                self.preroll.clear()
+            if not self.speaking:
+                self.preroll = (self.preroll + [(frame, level)])[-self.PREROLL_FRAMES:]
+                continue
+            self.audio.extend(frame)
+            self.levels.append(level)
+            if voiced:
+                voiced_bytes += FRAME_BYTES
+            self.silence = 0 if voiced else self.silence + FRAME_BYTES
+            if self.silence >= self.end_silence_frames * FRAME_BYTES:
+                turns.append(bytes(self.audio))
+                self.audio.clear()
+                self.levels.clear()
+                self.speaking, self.silence = False, 0
+            elif len(self.audio) >= self.max_frames * FRAME_BYTES:
+                turns.append(self._cut_at_pause())
+                if not self.audio:
                     self.speaking, self.silence = False, 0
         self.last_voiced_bytes = voiced_bytes
         return turns, onset

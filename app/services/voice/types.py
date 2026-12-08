@@ -24,6 +24,9 @@ class VoicePendingState(BaseModel):
     # Unclear answers to this question so far; after three the agent stops
     # asking it and asks for the medicine name again (no endless loop).
     retries: int = Field(default=0, ge=0)
+    # The question as first worded ("VALENTAS 200 हमारी लिस्ट में नहीं है।
+    # VALENTAS 100MG चाहिए...?"), kept while it waits behind the rest of a list.
+    prompt: str | None = None
     # The caller picked this variant from a question ("PAHELA"). If they
     # name another medicine before saying how many, it is kept and asked
     # again afterwards instead of being dropped.
@@ -51,6 +54,12 @@ class VoiceState(BaseModel):
     deferred: list[VoicePendingState] = Field(default_factory=list)
     # The rest of "कॉम्बिफ्लेम दो पत्ते और डिस्प्रिन एक पत्ता": one medicine at a time.
     queued: list[str] = Field(default_factory=list)
+    # Questions about items of one spoken list (which variant, how many) that
+    # wait while the rest of the list is added; asked one after another.
+    open: list[VoicePendingState] = Field(default_factory=list)
+    # The current question and the next ones asked as one yes/no question
+    # ("A की 5 स्ट्रिप और B की 4 स्ट्रिप चाहिए?"): one "हाँ" adds them all.
+    asked_together: int = 0
     # Medicines asked for but not found or not heard clearly; named before the
     # read-back so nothing is left out silently.
     unresolved: list[str] = Field(default_factory=list)

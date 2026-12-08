@@ -145,3 +145,19 @@ Open the project folder in Claude Code and say:
 Claude Code will create `.env`, ask for the key, install dependencies, start
 the backend, and check `/voice/status`. Give it the key when it asks; it is
 written only to `.env`.
+
+## Whole order in one go (Sarvam chat model)
+
+With `VOICE_ORDER_EXTRACTOR=sarvam` the agent sends a caller's spoken list to
+Sarvam's chat model (`SARVAM_LLM_MODEL`, default `sarvam-105b-conversations`,
+about 1 s) using the same `SARVAM_API_KEY`. The model only cuts the sentence
+into one piece per medicine, in the caller's own words; a piece that is not
+the caller's words makes the agent ignore the answer. Each piece then goes
+through the normal matcher. Everything certain is added at once, then the open
+questions are asked in turn (several "क्या आपको X चाहिए?" as one yes/no),
+followed by the read-back and a clear "yes" before the order is placed.
+
+If Sarvam fails or takes longer than `SARVAM_LLM_TIMEOUT_SECONDS`, the
+rule-based splitter takes that turn. Set `VOICE_ORDER_EXTRACTOR=off` to use the
+rules only. Tests never call Sarvam (`tests/test_order_extractor.py` uses a
+stub).

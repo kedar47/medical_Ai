@@ -39,7 +39,10 @@ def test_unit_after_the_number_counts():
 def test_the_live_call_completes(client, voice, db_session):
     first = say(client, voice, LIST)
     assert "ANAFORTAN SYRUP 30ML की 3 बोतल जोड़ दी" in first["assistant_text"]
-    assert first["assistant_text"].endswith("ARACHITOL INJ चाहिए या NANO SUGAR FREE?")
+    # The whole list is taken first: what was added, what is not in the list,
+    # then the open questions one after another.
+    assert "फैक्टरजन हमारी लिस्ट में नहीं मिली" in first["assistant_text"]
+    assert "बस 3 बातें पूछनी हैं। ARACHITOL INJ चाहिए या NANO SUGAR FREE?" in first["assistant_text"]
     assert "medicine ID" not in first["assistant_text"]
     assert "NANO SUGAR FREE" in say(client, voice, "हा.")["assistant_text"]
     boxed = say(client, voice, "नैनो शुगर फ्री")["assistant_text"]
@@ -47,7 +50,6 @@ def test_the_live_call_completes(client, voice, db_session):
     assert "BRUFEN 200MG चाहिए, 400MG या 600MG?" in say(client, voice, "पाँच डिब्बे")["assistant_text"]
     assert "CEROM 500" in say(client, voice, "400")["assistant_text"]
     added = say(client, voice, "हाँ")
-    assert "फैक्टरजन हमारी लिस्ट में नहीं मिली" in added["assistant_text"]
     assert sorted(cart(added)) == sorted([("MED-00009", 3, "BOTTLE"), ("MED-00012", 5, "BOX"),
                                           ("MED-00014", 5, "STRIP"), ("MED-00016", 4, "STRIP")])
     readback = say(client, voice, "ऑर्डर कन्फर्म कर दो।")
@@ -93,10 +95,10 @@ def test_mixed_hindi_english_list(client, voice):
 
 
 def test_no_inside_a_list_skips_only_that_item(client, voice):
-    say(client, voice, LIST)
+    first = say(client, voice, LIST)["assistant_text"]
     say(client, voice, "नैनो शुगर फ्री")
     say(client, voice, "पाँच डिब्बे")
     say(client, voice, "400")
     skipped = say(client, voice, "नहीं")["assistant_text"]
     assert skipped.startswith("ठीक है, वह दवा नहीं जोड़ी।") and "नहीं हमारी लिस्ट" not in skipped
-    assert "फैक्टरजन हमारी लिस्ट में नहीं मिली" in skipped
+    assert "फैक्टरजन हमारी लिस्ट में नहीं मिली" in first  # said once, with the list

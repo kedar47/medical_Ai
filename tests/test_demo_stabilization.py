@@ -31,7 +31,9 @@ def cart(result):
 
 def four_items(client, voice):
     say(client, voice, FOUR)
-    return say(client, voice, "हाँ")  # COMBIFLAM, heard in two parts, is asked yes/no
+    # DOLO and CROCIN are added at once; COMBIFLAM (heard in two parts) and
+    # BRUFEN are asked as one yes/no question, so one "हाँ" adds both.
+    return say(client, voice, "हाँ")
 
 
 @pytest.mark.parametrize("text,expected", [
@@ -52,20 +54,20 @@ def test_old_and_new_quantity():
 
 def test_four_medicines_in_one_speech(client, voice):
     asked = say(client, voice, FOUR)
-    assert "COMBIFLAM TAB की 2 स्ट्रिप चाहिए? हाँ या नहीं" in asked["assistant_text"]
+    assert "COMBIFLAM TAB की 2 स्ट्रिप और BRUFEN 200MG की 5 स्ट्रिप चाहिए? हाँ या नहीं" in asked["assistant_text"]
     assert "CORFLAM" not in asked["assistant_text"]
-    say(client, voice, "हाँ")
+    assert cart(asked) == [("MED-00025", 4, "STRIP"), ("MED-00026", 3, "STRIP")]
     done = say(client, voice, "हाँ")
     assert cart(done) == [("MED-00025", 4, "STRIP"), ("MED-00026", 3, "STRIP"),
                           ("MED-00028", 2, "STRIP"), ("MED-00013", 5, "STRIP")]
 
 
 def test_yes_and_more_medicine_continues(client, voice):
-    four_items(client, voice)
+    draft = four_items(client, voice)
+    assert len(cart(draft)) == 4  # one "हाँ" answered the COMBIFLAM and BRUFEN question
     more = say(client, voice, "हाँ, और और दवाई भी चाहिए।")
     assert more["status"] == "ACTIVE" and "सही हो तो कन्फर्म" not in more["assistant_text"]
     assert "और कौन सी दवा चाहिए" in more["assistant_text"]
-    assert len(cart(more)) == 4  # "हाँ" also answered the BRUFEN question
 
 
 def test_anafortan_syrup_and_cerom_are_added_from_the_draft(client, voice):
@@ -126,7 +128,9 @@ def test_unavailable_medicine_skip_keeps_the_order(client, voice):
 def test_interrupted_question_is_never_dropped_silently(client, voice):
     say(client, voice, "डोलो 650 दो पत्ते, सीरोम 500 के चार पत्ते")
     switched = say(client, voice, "क्रोसिन 500 के तीन पत्ते भी चाहिए")["assistant_text"]
-    assert "CEROM 500 तय नहीं हुई थी, उसे छोड़ दिया।" in switched
+    # CROCIN is added and the open CEROM question is asked again, not dropped.
+    assert "CROCIN 500MG की 3 स्ट्रिप जोड़ दी" in switched
+    assert switched.endswith("क्या आपको CEROM 500 की 4 स्ट्रिप चाहिए? हाँ या नहीं बोलें।")
 
 
 @pytest.mark.parametrize("tentative", ["कन्फर्म कर दूं।", "कन्फर्म करूँ?", "ऑर्डर कन्फर्म कर दूंगा", "CONFIRM KARU"])
@@ -159,7 +163,6 @@ def test_explicit_approval_saves_exactly_once(client, voice, db_session):
 
 def test_readback_uses_hindi_units_and_no_ids(client, voice):
     four_items(client, voice)
-    say(client, voice, "हाँ")
     text = say(client, voice, "बस")["assistant_text"]
     assert "स्ट्रिप" in text and "MED-" not in text and "15'S" not in text
 
@@ -171,8 +174,7 @@ LIVE_1257 = "मेरा नाम हरियोग है, मुझे ड�
 
 def live_1257_draft(client, voice):
     say(client, voice, LIVE_1257)
-    for _ in range(3):
-        say(client, voice, "हाँ।")
+    say(client, voice, "हाँ।")  # CROCIN, COMBIFLAM and BRUFEN are asked together
 
 
 def test_continue_and_new_item_in_one_sentence(client, voice):
@@ -231,7 +233,9 @@ def test_and_some_medicine_plus_item_adds_it(client, voice):
 
 def test_list_without_commas_is_split(client, voice):
     reply = say(client, voice, "हाँ मुझे और दवा चाहिए सीरोम 500 के 5 पत्ते डोलो 650 के 4 पत्ते ब्रूफेन 200 के 5 पत्ते ऐड कर दो")
-    assert reply["assistant_text"] == "क्या आपको CEROM 500 की 5 स्ट्रिप चाहिए? हाँ या नहीं बोलें।"
+    # DOLO and BRUFEN are added at once; only the unsure CEROM is asked.
+    assert reply["assistant_text"].endswith("क्या आपको CEROM 500 की 5 स्ट्रिप चाहिए? हाँ या नहीं बोलें।")
+    assert cart(reply) == [("MED-00025", 4, "STRIP"), ("MED-00013", 5, "STRIP")]
     after = say(client, voice, "हाँ")
     assert ("MED-00016", 5, "STRIP") in cart(after) and ("MED-00025", 4, "STRIP") in cart(after)
 

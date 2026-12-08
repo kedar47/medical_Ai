@@ -126,11 +126,23 @@ export default function Calls({ live = false }: { live?: boolean }) {
               {dial.isPending ? "Dialling…" : "Dial now"}
             </Button>
           </Stack>
-          {!tel.data?.outbound_ready && (
+          {tel.isError ? (
             <Alert severity="warning" sx={{ mt: 2 }}>
-              Outbound calling is not ready. Configure:{" "}
-              {tel.data?.missing_configuration?.join(", ") || "telephony provider"}.
+              Cannot reach the backend to check telephony status. Make sure the API
+              is running, then retry.
             </Alert>
+          ) : (
+            tel.data &&
+            !tel.data.outbound_ready && (
+              <Alert severity="warning" sx={{ mt: 2 }}>
+                Outbound calling is not ready.{" "}
+                {tel.data.missing_configuration?.length
+                  ? `Configure: ${tel.data.missing_configuration.join(", ")}.`
+                  : tel.data.provider !== "plivo"
+                    ? `Set TELEPHONY_PROVIDER=plivo (currently "${tel.data.provider}").`
+                    : "Check the telephony settings in .env."}
+              </Alert>
+            )
           )}
           {dial.isError && <Failure error={dial.error} retry={() => dial.mutate()} />}
           {dial.isSuccess && (

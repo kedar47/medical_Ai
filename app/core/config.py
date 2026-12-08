@@ -117,6 +117,13 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:3b"
     ollama_timeout_seconds: float = Field(default=8.0, gt=0)
+    # Whole-list extraction: "sarvam" asks Sarvam's chat model to split a spoken
+    # list into items (name, count, unit, strength, form, volume) in one call.
+    # The catalogue match and every safety check stay in our code. "off" keeps
+    # the rule-based splitter only. Uses SARVAM_API_KEY.
+    voice_order_extractor: str = Field(default="off", pattern="^(off|sarvam)$")
+    sarvam_llm_model: str = "sarvam-105b-conversations"
+    sarvam_llm_timeout_seconds: float = Field(default=3.0, gt=0, le=15)
 
 
 @lru_cache

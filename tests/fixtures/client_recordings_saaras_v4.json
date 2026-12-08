@@ -53,7 +53,8 @@
       "seconds": 17.1,
       "transcript": "टोलो 650 के ढाई पे आधी, ब्रूफेन 200 के तीन पत्ते, सिरियोन 500 के तीन पत्ते, ड्यूफालेक सिरप 150 ml की दो बोतल, सरफाइजेशन तीन और लास्ट आइटम लिख लो मेरी क्रीमाफिन मिक्स वाली दो।",
       "_note": "Plivo media stream replay, 2026-12-07: the misheard DOLO part was glued to BRUFEN ('BRUFEN 2.5'), so BRUFEN 200 x3 was lost, and 'बस' to the CEROM question dropped the DUPHALAC said after it.",
-      "answers": ["नहीं", "बस", "मिक्स्ड फ्रूट", "दो बोतल"],
+      "_flow": "The whole list is taken first (BRUFEN, DUPHALAC added); then CEROM/CROCIN, DOLO and CREMAFFIN are asked in turn.",
+      "answers": ["नहीं", "नहीं", "मिक्स्ड फ्रूट", "दो बोतल"],
       "expected": [["MED-00013", 3, "STRIP"], ["MED-100034", 2, "BOTTLE"], ["MED-00022", 2, "BOTTLE"]],
       "named": ["DOLO 650", "CEROM 500", "सरफाइजेशन"]
     },

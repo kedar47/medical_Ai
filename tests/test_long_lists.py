@@ -101,10 +101,9 @@ def test_several_questions_in_a_row_keep_the_whole_list(client, client_catalogue
 
 def test_confirm_during_a_question_names_what_was_left_out(client, client_catalogue, db_session):
     voice = session(client)
-    say(client, voice, "डोलो 650 के दो पत्ते, मोंटेयर के दो पत्ते, डाइजीन के एक पत्ता")
-    # "बस" to the MONTAIR question drops MONTAIR only; DIGENE, said clearly
-    # in the same list, is still handled (Plivo stream, recording R2).
-    reply = say(client, voice, "बस")
+    # DIGENE, said clearly in the same list, is added at once; only MONTAIR's
+    # variant is asked. "बस" then drops MONTAIR only (Plivo stream, recording R2).
+    reply = say(client, voice, "डोलो 650 के दो पत्ते, मोंटेयर के दो पत्ते, डाइजीन के एक पत्ता")
     assert ("DIGENE" in reply["assistant_text"]) and len(cart(reply)) == 2
     readback = say(client, voice, "बस")["assistant_text"]
     assert "DOLO 650" in readback and "DIGENE" in readback

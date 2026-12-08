@@ -133,7 +133,7 @@ def test_two_medicines_in_one_sentence(client, client_catalogue):
 def test_second_of_two_medicines_waits_for_its_variant(client, client_catalogue):
     voice = session(client)
     first = say(client, voice, "डोलो 650 दो पत्ते और वैलेंटास")
-    assert cart(first) == [("MED-104706", 2, "STRIP")] or first["order_summary"] is None
+    assert "DOLO 650MG की 2 स्ट्रिप जोड़ दी" in first["assistant_text"]  # added at once
     assert "VALENTAS 100MG चाहिए" in first["assistant_text"]
     say(client, voice, "25")
     assert ("MED-105836", 3, "STRIP") in cart(say(client, voice, "तीन"))
@@ -189,12 +189,12 @@ def test_client_sample_list_valentas_and_nebistar(client, client_catalogue):
         "नेबी स्टार 5 के 50 पत्ते, नेबी स्टार टी के 30 पत्ते।"
     ))
     assert "VALENTAS 200 हमारी लिस्ट में नहीं है। VALENTAS 100MG चाहिए, 25MG या 50MG?" in listed["assistant_text"]
+    assert "NEBISTAR 2.5 हमारी लिस्ट में नहीं है" in listed["assistant_text"]  # said with the list
     rest = say(client, voice, "25")
-    assert "NEBISTAR 2.5 हमारी लिस्ट में नहीं है" in rest["assistant_text"]
-    assert cart(rest) == [
+    assert sorted(cart(rest)) == sorted([
         ("MED-105837", 50, "STRIP"), ("MED-105835", 20, "STRIP"), ("MED-105836", 20, "STRIP"),
         ("MED-105671", 50, "STRIP"), ("MED-105673", 30, "STRIP"),
-    ]
+    ])
     say(client, voice, "नहीं")
     assert say(client, voice, "हाँ")["status"] == "CONFIRMED"
 
@@ -204,7 +204,7 @@ def test_client_sample_duphalac_and_syrup_choice(client, client_catalogue):
     two = say(client, voice, "ड्यूफालेक 150 एमएल की चार बोतल, ड्यूफालेक 250 एमएल की चार बोतल")
     assert cart(two) == [("MED-100034", 4, "BOTTLE"), ("MED-100035", 4, "BOTTLE")]
     asked = say(client, voice, "चिटानिल टीएम 25 के तीन पत्ते, मैक्स्ट्रा पी सिरप दो बोतल")
-    assert asked["assistant_text"].endswith("MAXTRA P DS SYRUP चाहिए या SYRUP?")
+    assert "MAXTRA P DS SYRUP चाहिए या SYRUP?" in asked["assistant_text"]
     assert "CETANIL TM 25 की 3 स्ट्रिप जोड़ दी" in asked["assistant_text"]
     final = cart(say(client, voice, "दूसरा"))
     assert ("MED-102087", 3, "STRIP") in final and ("MED-102604", 2, "BOTTLE") in final

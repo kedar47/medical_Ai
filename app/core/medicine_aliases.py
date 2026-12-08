@@ -99,4 +99,11 @@ DEFAULT_MEDICINE_ALIASES: dict[str, str] = {
     "दफालेग": "DUPHALAC", "डफालेक": "DUPHALAC", "duphalic": "DUPHALAC", "dufalic": "DUPHALAC",
     "डुफलक": "DUPHALAC",
     "दोलू": "DOLO 650",
+    # Client test call 2026-12-08 (Sarvam spellings, tests/test_live_call_2026_12_08.py).
+    "एलेग्र्रा": "ALLEGRA-M", "एलेग्र्रा एम": "ALLEGRA-M",
+    "आर्सीटॉल": "ARACHITOL", "आर्सिटॉल": "ARACHITOL", "आर्चीटोल": "ARACHITOL",
+    "केलपॉल": "CALPOL", "कैलपॉल": "CALPOL",
+    "बीकासूल": "BECOSULES", "बीकासूल्स": "BECOSULES",
+    "ब्रोफेन": "BRUFEN",
+    "सिट्रिजन": "CETIRIZINE", "सेट्रीजिन": "CETIRIZINE", "सिट्रीजिन": "CETIRIZINE",
 }

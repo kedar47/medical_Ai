@@ -63,6 +63,8 @@ class VoiceState(BaseModel):
     # Medicines asked for but not found or not heard clearly; named before the
     # read-back so nothing is left out silently.
     unresolved: list[str] = Field(default_factory=list)
+    # "... add karo, order confirm karo": read the order back once the new item is settled.
+    confirm_after: bool = False
     # Times the caller was asked for their name (asked in the greeting).
     name_asks: int = 0
     # The previous reply, to keep a repeated "not found" short.

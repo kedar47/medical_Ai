@@ -36,6 +36,8 @@ _DEVANAGARI_TO_LATIN = {
     "े": "e",
     "ै": "ai",
     "ो": "o",
+    "ऑ": "o",  # "ऑर्थो" is ortho
+    "ॉ": "o",  # "डॉक्टर"
     "ौ": "au",
     "ं": "n",
     "ँ": "n",
@@ -146,13 +148,19 @@ def _sound_ratio(a: str, b: str) -> int:
     return max(fuzz.ratio(a, b), fuzz.ratio(a.replace("l", "n"), b.replace("l", "n")))
 
 
+# "डॉक्टर ऑर्थो" for DR. ORTHO: the spoken title is the catalogue's "DR".
+_DOCTOR_TITLE = re.compile(r"(?<!\S)(डॉक्टर|डॉ|डाक्टर|डॉक्टर्स|doctor)(?!\S)", re.IGNORECASE)
+
+
 def _score_text(value: str, targets: set[str]) -> float:
     value = _HUNDREDS.sub(lambda m: str(_HUNDRED_VALUES[m.group(1)] * 100), value)
+    value = _DOCTOR_TITLE.sub("dr", value)
     normalized = normalize_text(value)
     transliterated = normalize_text(transliterate_text(value))
     scores = [
         fuzz.ratio(probe, target) / 100.0
-        for probe in (normalized, transliterated)
+        # "साफी" is saphi; SAFI is written with f.
+        for probe in (normalized, transliterated, transliterated.replace("ph", "f"))
         for target in targets
         if probe and target
     ]
@@ -191,6 +199,12 @@ def _score_text(value: str, targets: set[str]) -> float:
                 # "कोम्बी फ्लेम" is COMBIFLAM said in two parts.
                 scores.append(weight * max(_sound_ratio(sound, key), _sound_ratio(sound.replace(" ", ""), key.replace(" ", ""))) / 100.0)
     return max(scores, default=0.0)
+
+
+def brand_key(name: str) -> str:
+    """A product name without its strength words: "ATORFIT 10" -> "atorfit",
+    "ATORVA-40" -> "atorva", "AMLODAC-AT" -> "amlodac at"."""
+    return " ".join(w for w in re.split(r"[\s\-/]+", normalize_text(name)) if w and not any(ch.isdigit() for ch in w))
 
 
 def _candidate(
@@ -283,6 +297,11 @@ class MedicineMatchingService:
                 name_key,
                 normalize_text(transliterate_text(medicine.medicine_name)),
             }
+            # "एटोर्वा" for ATORVA-40: the strength is spoken apart and picks
+            # the variant later, so the brand alone is a target too.
+            brand = brand_key(medicine.medicine_name)
+            if brand and brand != name_key:
+                targets.add(brand)
             for alias in aliases_by_target.get(name_key, set()):
                 targets.add(alias)
                 targets.add(normalize_text(transliterate_text(alias)))
@@ -301,6 +320,47 @@ class MedicineMatchingService:
         if limit is None:
             return scored
         return scored[:limit]
+
+    def same_brand(self, candidates: list[MedicineMatchCandidate]) -> list[MedicineMatchCandidate]:
+        """Every active product whose name is a candidate's name with another
+        strength: ATORFIT 5 -> ATORFIT 5, ATORFIT 10, ATORFIT 20.
+        "ATORFIT CV 10/75" is another product (its words differ) and is left out."""
+        base = brand_key
+        bases = {base(c.medicine_name) for c in candidates}
+        bases.discard("")
+        return [
+            _candidate(m, "FUZZY_SUGGESTION")
+            for m in sorted(self.repository.list_all_active(), key=lambda m: m.medicine_id)
+            if base(m.medicine_name) in bases
+        ]
+
+    def is_clear_winner(self, text: str, candidate: MedicineMatchCandidate) -> bool:
+        """The heard name is this product beyond doubt: it scores high and
+        every other brand scores clearly lower. Its own strengths do not
+        compete (the spoken strength already chose among them)."""
+        scored = self.score_candidates(text)
+        own = next((s for c, s in scored if c.medicine_id == candidate.medicine_id), 0.0)
+        key = brand_key(candidate.medicine_name)
+        other = max((s for c, s in scored if brand_key(c.medicine_name) != key), default=0.0)
+        return (own >= self.settings.direct_add_min_score
+                and own - other >= self.settings.direct_add_min_margin)
+
+    def _best_leading_words(self, text: str) -> list[tuple[MedicineMatchCandidate, float]]:
+        """Scores for the whole phrase, or for its leading words when they match
+        clearly better: "ए पी ड्रॉप आई ड्रॉप एम एल" is APDROP followed by its form
+        and unit, which only pull the name score down. The name comes first;
+        the form words still choose the variant afterwards."""
+        best = self.score_candidates(text)
+        words = text.split()
+        for size in range(len(words) - 1, 0, -1):
+            if best and best[0][1] >= self.settings.direct_add_min_score:
+                break
+            if any(ch.isdigit() for ch in " ".join(words[size:])):
+                break  # a strength is never dropped ("BRUFEN 400MG" stays whole)
+            shorter = self.score_candidates(" ".join(words[:size]))
+            if shorter and (not best or shorter[0][1] >= best[0][1] + 0.1):
+                best = shorter
+        return best
 
     def search(self, text: str) -> MedicineMatchResponse:
         normalized_text = normalize_text(text)
@@ -370,8 +430,9 @@ class MedicineMatchingService:
                 ),
             )
 
+        scored = self._best_leading_words(text)
         scored = [
-            entry for entry in self.score_candidates(text)
+            entry for entry in scored
             if entry[1] >= self.settings.fuzzy_match_threshold
         ]
         if scored:

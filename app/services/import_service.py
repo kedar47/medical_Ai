@@ -91,8 +91,10 @@ def read_medicine_csv(csv_path: Path) -> list[CsvMedicineRecord]:
                 for key, value in raw_row.items()
             }
             medicine_id = row.get("medicine_id", "").strip()
-            medicine_name = row.get("medicine_name", "")
-            description = row.get("description", "")
+            # A column-aligned CSV pads cells with spaces (" ATORFIT 10   ");
+            # padded names broke exact matching and read-backs.
+            medicine_name = row.get("medicine_name", "").strip()
+            description = row.get("description", "").strip()
             source_serial_number = (
                 row.get("source_serial_number", "").strip() or None
             )

@@ -908,7 +908,7 @@ def test_answered_outbound_call_reuses_the_call_record(simulated_gateway, db_ses
     assert f"/telephony/plivo/media/{TOKEN}?bot_call_id={outbound['call_id']}" in response.text
     assert "callerPhone=919876543210" in response.text  # the customer, not our number
     packet = start(reference=CALL_UUID)
-    packet["start"]["account_sid"] = "MAAUTHID"
+    packet["start"]["account_sid"] = "10236548"  # Plivo's numeric account number
     with media_socket(client, f"?bot_call_id={outbound['call_id']}") as ws:
         ws.send_json(packet)
         drain(ws)

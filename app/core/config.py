@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     order_session_ttl_minutes: int = Field(default=30, ge=1)
     max_order_item_quantity: int = Field(default=100, ge=1)
     fuzzy_match_threshold: float = Field(default=0.72, ge=0.0, le=1.0)
+    # A nearly heard name is added without a yes/no only when it is this sure
+    # and this far ahead of every other brand (it is still read back at the end).
+    direct_add_min_score: float = Field(default=0.85, ge=0.0, le=1.0)
+    direct_add_min_margin: float = Field(default=0.12, ge=0.0, le=1.0)
     fuzzy_confirmation_threshold: float = Field(default=0.55, ge=0.0, le=1.0)
     fuzzy_match_limit: int = Field(default=5, ge=1, le=20)
     medicine_aliases: dict[str, str] = Field(default_factory=dict)

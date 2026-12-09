@@ -132,7 +132,11 @@ class PlivoAdapter:
         call, stream = start.get("call_sid"), start.get("stream_sid")
         if not all(isinstance(v, str) and _ID.fullmatch(v) for v in (call, stream)):
             raise ValueError("Invalid identifiers")
-        if self.auth_id and start.get("account_sid") != self.auth_id:
+        # Plivo may send its numeric account number here instead of the Auth ID
+        # (MA...); a number cannot be compared to the Auth ID, so only an Auth ID
+        # is checked. The secret token in the stream URL still guards the socket.
+        account = str(start.get("account_sid") or "")
+        if self.auth_id and not account.isdigit() and account != self.auth_id:
             raise ValueError("Account mismatch")
         fmt = start.get("media_format", {})
         encoding = str(fmt.get("encoding") or "").strip().lower()

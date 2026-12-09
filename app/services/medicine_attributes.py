@@ -6,10 +6,16 @@ from app.schemas.matching import MedicineMatchCandidate
 from app.services.matching_service import normalize_text
 
 _STRENGTH_PATTERN = re.compile(
-    r"(?<!\d)(?P<value>\d{1,4})"
+    r"(?<![\d.])(?P<value>\d{1,4}(?:\.\d+)?)"
     r"(?:\s*(?P<unit>mg|mcg|ml|gm|g|iu|%))?(?!\w)",
     re.IGNORECASE,
 )
+def _strength_value(value: str) -> str:
+    """"12.5" stays 12.5 (THYRONORM 12.5); "0500" is 500."""
+    number = float(value)
+    return str(int(number)) if number.is_integer() else f"{number:g}"
+
+
 _PACK_SIZE_PATTERN = re.compile(
     r"(?<!\w)(?P<value>\d{1,3})\s*(?:'?\s*s|\*\s*s)(?!\w)",
     re.IGNORECASE,
@@ -176,7 +182,7 @@ def attributes_from_candidate(
     strengths: set[str] = set()
     units: set[str] = set()
     for match in _STRENGTH_PATTERN.finditer(value):
-        strength = str(int(match.group("value")))
+        strength = _strength_value(match.group("value"))
         if strength in pack_sizes:
             continue
         strengths.add(strength)
@@ -253,7 +259,7 @@ def _spoken_strength_phrases(value: str) -> list[tuple[str, str]]:
     pack_sizes = pack_size_tokens(value)
     phrases: dict[str, str] = {}
     for match in _STRENGTH_PATTERN.finditer(value):
-        strength = str(int(match.group("value")))
+        strength = _strength_value(match.group("value"))
         if strength in pack_sizes:
             continue
         unit = match.group("unit")
@@ -282,6 +288,9 @@ def _spoken_base_name(value: str, strengths: set[str]) -> str:
     value = _ID_PATTERN.sub(" ", value or "")
     value = _PACK_SIZE_PATTERN.sub(" ", value)
     value = _VOLUME_PACK_PATTERN.sub(" ", value)
+    # "12.5" / "12.5MG" is a strength; it is said once, after the name.
+    value = re.sub(r"(?<![\d.])(\d+\.\d+)\s*(?:mg|mcg|ml|gm|g|iu|%)?(?!\w)",
+                   lambda m: " " if _strength_value(m.group(1)) in strengths else m.group(0), value, flags=re.IGNORECASE)
     tokens: list[str] = []
     for token in normalize_text(value).split():
         if token in _PACKAGING_TOKENS or not any(char.isalnum() for char in token):

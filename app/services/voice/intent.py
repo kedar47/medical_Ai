@@ -358,6 +358,8 @@ QUANTITY_WORDS = {
 
 UNIT_ALIASES: dict[OrderUnit, tuple[str, ...]] = {
     OrderUnit.STRIP: (
+        # Live call 2026-12-09: "5 स्टेप चाहिए" for "5 स्ट्रिप".
+        "स्टेप",
         "strips",
         "strip",
         "pattas",
@@ -442,9 +444,13 @@ UNIT_ALIASES: dict[OrderUnit, tuple[str, ...]] = {
         "dabbe",
         "डिब्बा",
         "डिब्बे",
+        # Live call 2026-12-09: "एपी ड्रॉप 5 डब्बे" (how callers say it).
+        "डब्बा",
+        "डब्बे",
+        "डब्बों",
         "बॉक्स",
     ),
-    OrderUnit.UNIT: ("units", "unit", "यूनिट"),
+    OrderUnit.UNIT: ("units", "unit", "यूनिट", "पीस", "piece", "pieces", "नग"),
 }
 
 UNIT_ALIAS_LOOKUP = {
@@ -859,6 +865,13 @@ _DIGIT_COUNT_AFTER_STRENGTH = re.compile(
 )
 
 
+# Live call: "DR ORTHO OIL 60ML 5 add karo": the size, then the count, then the verb.
+_COUNT_AFTER_VOLUME = re.compile(
+    r"(?<![\d.])\d{2,4}\s*(?:ml|एमएल|एम\s*एल)\s+(?P<qty>[1-9]\d?)\s+(?:ऐड|एड|add|जोड़|जोड|डाल)",
+    re.IGNORECASE,
+)
+
+
 _STRENGTH_UNIT_AFTER = re.compile(
     r"\s*(?:mg|ml|mcg|gm|g|एमजी|एम\s*जी|एमएल|एम\s*एल|मिलीग्राम|मिलीलीटर|ग्राम)(?![^\W\d_])", re.IGNORECASE)
 
@@ -902,6 +915,8 @@ def extract_quantity_unit(
     counted = _QUANTITY_AFTER_KE.search(text)
     if counted is None or _parse_quantity_value(counted.group("qty")) is None:
         counted = _DIGIT_COUNT_AFTER_STRENGTH.search(text)
+    if counted is None or _parse_quantity_value(counted.group("qty")) is None:
+        counted = _COUNT_AFTER_VOLUME.search(text)
     if counted is not None and _parse_quantity_value(counted.group("qty")) is not None:
         quantity = _parse_quantity_value(counted.group("qty"))
         remaining = text[: counted.start("qty")] + " " + text[counted.end("qty") :]
@@ -993,7 +1008,13 @@ def extract_strength_tokens(text: str) -> set[str]:
     without_id = re.sub(r"(?<!\w)MED-\d+(?!\w)", " ", text, flags=re.IGNORECASE)
     remaining = normalize_spoken_strengths(extract_quantity_unit(without_id)[2])
     remaining = _PACK_SIZE.sub(" ", remaining)
-    return {str(int(value)) for value in _DIGITS.findall(remaining)}
+    # "12.5" is one strength (THYRONORM 12.5), never 12 and 5.
+    return {_strength_value(value) for value in re.findall(r"\d+(?:\.\d+)?", remaining)}
+
+
+def _strength_value(value: str) -> str:
+    number = float(value)
+    return str(int(number)) if number.is_integer() else f"{number:g}"
 
 
 def description_strength_tokens(description: str) -> set[str]:
@@ -1330,6 +1351,28 @@ def is_plain_negative(text: str) -> bool:
 
 
 
+# "छोड़ दो" / "skip" / "अभी नहीं" / "बाद में" to a question about one medicine:
+# that medicine is left out; the rest of the order and the list go on.
+_SKIP_PHRASES = [normalize_text(p) for p in (
+    "छोड़ दो", "छोड़ दीजिए", "छोड़ दिजिए", "छोड़ दें", "छोड़ दे", "छोड़ो", "छोड़िए", "छोड़",
+    "रहने दो", "रहने दीजिए", "रहने दें", "अभी नहीं", "अभी नहीं चाहिए", "बाद में", "बाद में बताता हूँ",
+    "chhod do", "chod do", "chhodo", "rehne do", "rahne do", "abhi nahi", "baad mein", "baad me",
+    "skip", "skip it", "skip this", "cancel this", "cancel it", "later", "not now",
+)]
+_SKIP_PATTERN = re.compile(
+    r"(?<!\S)(?:" + "|".join(re.escape(p) for p in sorted(set(_SKIP_PHRASES), key=len, reverse=True)) + r")(?!\S)"
+)
+_SKIP_FILLERS = {"इसे", "इसको", "यह", "ये", "वो", "उसे", "दवा", "वाली", "वाला", "जी", "ठीक", "है", "ok",
+                 "okay", "this", "one", "please", "अभी", "abhi", "कर", "kar", "मैं", "हूँ", "बताता", "बताती"}
+
+
+def is_skip_request(text: str) -> bool:
+    normalized = normalize_text(text)
+    if not _SKIP_PATTERN.search(normalized):
+        return False
+    rest = [fold_latin(t) for t in _SKIP_PATTERN.sub(" ", normalized).split()]
+    return all(t in NEGATIVE_WORDS or t in _NEGATIVE_FILLERS or t in _SKIP_FILLERS for t in rest)
+
 # "नहीं" / "बस, इतना ही" / "that's all" to "और कोई दवा चाहिए?": the caller is done.
 _DONE_MARKERS = {
     "bas", "बस", "itna", "itnahi", "इतना", "nothing", "done", "enough", "all",
@@ -1446,13 +1489,15 @@ _CONFIRM_FILLERS = {
     "karo", "kar", "kardo", "do", "dijiye", "please", "order", "ji", "जी", "हाँ",
     "हां", "haan", "han", "yes", "ok", "okay", "it", "the", "करो", "कर", "दो",
     "ऑर्डर", "दीजिए", "karu", "karun", "karoon", "kru", "kro",
+    # Polite imperatives: "ऑर्डर कन्फर्म कीजिए". ("कर दूँ" is a question, not a go-ahead.)
+    "करें", "कीजिए", "करिए", "दें", "karen", "kijiye",
 }
 
 
 def sounds_like_confirm(text: str) -> bool:
     """A short reply that sounds like "confirm" (asked for right before)."""
     tokens = [fold_latin(token) for token in normalize_text(text).split()]
-    if not tokens or len(tokens) > 3:
+    if not tokens or len(tokens) > 4:
         return False
     if not any(_CONFIRM_LIKE.match(token) or token in {"कन्फर्म", "कंफर्म", "कनफर्म"} for token in tokens):
         return False

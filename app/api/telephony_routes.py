@@ -39,6 +39,7 @@ from app.services.telephony.plivo_adapter import PlivoAdapter, answer_xml, calle
 from app.services.telephony.plivo_client import outbound_config_issues
 from app.services.telephony.schemas import MockIncoming
 from app.services.telephony.speech import speech_parts
+from app.services.voice_service import COLLECT_ACK_ENDINGS
 
 router = APIRouter(prefix="/telephony", tags=["telephony"])
 logger = logging.getLogger(__name__)
@@ -49,6 +50,15 @@ _RETRY_MARKERS = (
     "साफ़ सुनाई नहीं", "not in our list", "did not understand", "could not hear", "not clear",
 )
 _ORDER_CHANGED_MARKERS = ("जोड़ दी", "Added", "बदल दी", "हटा दिया", "Removed", "कन्फर्म हो गया", "confirmed")
+
+
+# Up to 6 s waiting for a caller who is still speaking before an ack is dropped.
+ACK_WAIT_STEPS = 60
+
+
+def is_collect_ack(text: str) -> bool:
+    """A reply that only acknowledges added items and asks for the next one."""
+    return text.rstrip().endswith(COLLECT_ACK_ENDINGS)
 
 
 def is_retry_reply(text: str) -> bool:
@@ -477,6 +487,20 @@ async def handle_media(ws: WebSocket, factory, plivo_token):
                     # that add or change the order are always played.
                     logger.info("telephony.reply.skipped reason=newer_turn_waiting queue_size=%s", queue.qsize())
                     continue
+                if not terminal_reply and is_collect_ack(turn.assistant_text):
+                    # Order collecting: "X जोड़ दी। आगे बताइए।" is only an ack. A
+                    # caller who paused and went on with the list is not talked
+                    # over: wait while they speak, and drop the ack when they
+                    # are still speaking or a newer turn is waiting. The items
+                    # are in the order and the read-back names them all.
+                    waited = 0
+                    while buffer.speaking and waited < ACK_WAIT_STEPS:
+                        await asyncio.sleep(0.1)
+                        waited += 1
+                    if buffer.speaking or not queue.empty():
+                        logger.info("telephony.reply.skipped reason=caller_still_dictating speaking=%s "
+                                    "queue_size=%s waited_ms=%s", buffer.speaking, queue.qsize(), waited * 100)
+                        continue
                 barge_in_voiced_bytes = 0
                 playback = asyncio.create_task(play(speak_ahead(turn.assistant_text, turn.language),
                                                     terminal=turn.status.value != "ACTIVE",

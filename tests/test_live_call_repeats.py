@@ -102,7 +102,7 @@ def test_padded_csv_cells_are_trimmed_on_import(client, client_catalogue):
 def test_read_back_then_yes_saves_the_order_exactly_once(client, client_catalogue, db_session):
     voice = session(client)
     say(client, voice, "आर्ट्रोफेट 10 के 5 पत्ते, आर्ट्रोफेट 20 के 5 पत्ते")
-    r = say(client, voice, "हाँ")  # "और कोई दवा, या कन्फर्म करूँ?" -> read-back
+    r = say(client, voice, "बस")  # order complete -> read-back (a plain "हाँ" no longer is)
     assert "ATORFIT 10 - 5 स्ट्रिप" in r["assistant_text"] and "ATORFIT 20 - 5 स्ट्रिप" in r["assistant_text"]
     say(client, voice, "पता नहीं")  # not a yes: nothing is saved
     assert db_session.scalar(select(func.count()).select_from(Order)) == 0
@@ -154,7 +154,7 @@ def test_open_question_survives_a_new_list(client, client_catalogue):
 def test_tentative_confirm_after_read_back_is_one_short_question(client, client_catalogue, db_session):
     voice = session(client)
     say(client, voice, "एटोर्वा 40 के 5 पत्ते")
-    r = say(client, voice, "हाँ")
+    r = say(client, voice, "बस")
     assert "आपके ऑर्डर में" in r["assistant_text"]
     r = say(client, voice, "ऑर्डर कन्फर्म कर दूँ।")
     assert r["assistant_text"] == "क्या ऑर्डर कन्फर्म कर दूँ? हाँ या नहीं बोलें।"
@@ -167,7 +167,7 @@ def test_tentative_confirm_after_read_back_is_one_short_question(client, client_
 def test_unclear_reply_after_read_back_is_not_medicine_not_found(client, client_catalogue):
     voice = session(client)
     say(client, voice, "एटोर्वा 40 के 5 पत्ते")
-    say(client, voice, "हाँ")
+    say(client, voice, "बस")
     r = say(client, voice, "हम्म")
     assert r["assistant_text"] == "क्या ऑर्डर कन्फर्म कर दूँ? हाँ या नहीं बोलें।"
 
@@ -175,9 +175,9 @@ def test_unclear_reply_after_read_back_is_not_medicine_not_found(client, client_
 def test_change_after_read_back_needs_a_new_read_back(client, client_catalogue, db_session):
     voice = session(client)
     say(client, voice, "एटोर्वा 40 के 5 पत्ते")
-    say(client, voice, "हाँ")
+    say(client, voice, "बस")
     say(client, voice, "ब्रूफेन 400 के 2 पत्ते")
-    r = say(client, voice, "हाँ")
+    r = say(client, voice, "बस")
     assert "BRUFEN 400MG - 2 स्ट्रिप" in r["assistant_text"]  # read again, nothing saved yet
     assert db_session.scalar(select(func.count()).select_from(Order)) == 0
     say(client, voice, "हाँ")

@@ -107,3 +107,39 @@ DEFAULT_MEDICINE_ALIASES: dict[str, str] = {
     "ब्रोफेन": "BRUFEN",
     "सिट्रिजन": "CETIRIZINE", "सेट्रीजिन": "CETIRIZINE", "सिट्रीजिन": "CETIRIZINE",
 }
+
+
+# Devanagari spellings Sarvam returns for catalogue brand words (Hindi speech
+# is written in Devanagari). Each maps to the Latin brand word(s); it is used
+# only when that brand is in the active catalogue, and the variant must still
+# be said: "एम्लोडेक" alone is AMLODAC with its variants asked, never a guess.
+SPOKEN_BRAND_WORDS: dict[str, str] = {
+    "एम्लोडेक": "amlodac", "एमलोडेक": "amlodac", "अमलोडेक": "amlodac", "अम्लोडेक": "amlodac",
+    "एम्लोडैक": "amlodac", "एमलोडैक": "amlodac", "एम्लोडाक": "amlodac",
+    "थायरोनॉर्म": "thyronorm", "थाइरोनॉर्म": "thyronorm", "थायरोनोर्म": "thyronorm",
+    "थायरोनार्म": "thyronorm", "थायरो नॉर्म": "thyronorm", "थाईरोनॉर्म": "thyronorm",
+    "एटोर्वा": "atorva", "अटोर्वा": "atorva", "एटोरवा": "atorva", "एटॉर्वा": "atorva",
+    "एटोरफिट": "atorfit", "अटोरफिट": "atorfit", "एटॉरफिट": "atorfit", "एटोर फिट": "atorfit",
+    "एपड्रॉप": "apdrop", "एपड्रोप": "apdrop", "ऐपड्रॉप": "apdrop", "एप ड्रॉप": "apdrop",
+    "एपड्रॉप्स": "apdrops", "एपड्रोप्स": "apdrops",
+    "एक्वाल्यूब": "aqualube", "एक्वालूब": "aqualube", "एक्वा ल्यूब": "aqualube", "अक्वालूब": "aqualube",
+    "सेराटॉप": "ceratop", "सेराटोप": "ceratop", "सिराटॉप": "ceratop",
+    "चतुर्भुज": "chaturbhuj", "चतुरभुज": "chaturbhuj",
+    "डॉक्टर ऑर्थो": "dr ortho", "डॉ ऑर्थो": "dr ortho", "डॉ. ऑर्थो": "dr ortho", "डॉक्टर ओर्थो": "dr ortho",
+    "क्रेमाफाइन": "cremafine", "क्रीमाफाइन": "cremafine",
+    "क्रेमा एनो": "crema ano", "क्रीमा एनो": "crema ano",
+    "पैरासेट": "paracet", "पेरासेट": "paracet",
+    "साफी": "safi", "सफी": "safi",
+    "क्लियर्ज़": "clearz", "क्लियर्ज": "clearz", "क्लीयर्ज़": "clearz",
+    # variant words, only ever read as part of a product name
+    "गोल्ड": "gold", "अल्ट्रा": "ultra", "फुटकेयर": "footcare", "फुट केयर": "footcare",
+    "लिक्विजेल": "liquigel", "लिक्वी जेल": "liquigel", "मैक्स": "max",
+}
+
+# Spelled letters as Sarvam writes them: "एम्लोडेक एटी" is AMLODAC-AT.
+LETTER_NAMES: dict[str, str] = {
+    "ए": "a", "बी": "b", "सी": "c", "डी": "d", "ई": "e", "एफ": "f", "जी": "g", "एच": "h",
+    "आई": "i", "जे": "j", "के": "k", "एल": "l", "एम": "m", "एन": "n", "ओ": "o", "पी": "p",
+    "क्यू": "q", "आर": "r", "एस": "s", "टी": "t", "यू": "u", "वी": "v", "एक्स": "x",
+    "वाई": "y", "जेड": "z", "ज़ेड": "z",
+}

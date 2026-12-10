@@ -6,6 +6,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
 os.environ["VOICE_STT_PROVIDER"] = "faster-whisper"
 # Tests never call Sarvam's chat model; tests/test_order_extractor.py uses a stub.
 os.environ["VOICE_ORDER_EXTRACTOR"] = "off"
+os.environ["VOICE_TURN_READER"] = "off"
 
 import pytest
 from fastapi.testclient import TestClient

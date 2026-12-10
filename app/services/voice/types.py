@@ -69,6 +69,12 @@ class VoiceState(BaseModel):
     name_asks: int = 0
     # The previous reply, to keep a repeated "not found" short.
     last_reply: str = ""
+    # Order collecting: the agent asked "क्या ऑर्डर पूरा हो गया?" in the last
+    # reply. Only then is a plain "हाँ" the end of the order (read-back).
+    completion_asked: bool = False
+    # The order as last read back. While it is unchanged the caller has heard
+    # the whole order, so a "हाँ" is about the read-back, not dictation.
+    read_back_digest: str | None = None
 
 
 class ParsedIntent(BaseModel):

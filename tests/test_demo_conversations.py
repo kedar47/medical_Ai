@@ -50,7 +50,7 @@ def test_name_only_asks_strength_naturally_then_how_many(client, demo_catalogue,
     assert picked["assistant_text"] == "BRUFEN 400MG की कितनी स्ट्रिप चाहिए?"
     added = say(client, voice, "दो")
     assert cart(added) == [("MED-00014", 2, "STRIP")]
-    assert "और कोई दवा चाहिए" in added["assistant_text"]
+    assert "आगे बताइए।" in added["assistant_text"]
 
 
 def test_name_and_quantity_then_strength_adds_at_once(client, demo_catalogue):
@@ -256,7 +256,7 @@ def test_complete_english_order(client, demo_catalogue):
     assert picked["assistant_text"] == "How many strips of BRUFEN 400MG? Please say the quantity."
     added = say(client, voice, "two")
     assert cart(added) == [("MED-00014", 2, "STRIP")]
-    assert "Anything else" in added["assistant_text"]
+    assert "Go on" in added["assistant_text"]
     say(client, voice, "confirm")
     assert say(client, voice, "yes")["order"] is not None
 
@@ -415,7 +415,7 @@ def test_chosen_variant_is_asked_again_after_another_medicine(client, demo_catal
     assert added["assistant_text"].endswith("अब BRUFEN 200MG की कितनी स्ट्रिप चाहिए?")
     both = say(client, voice, "3")
     assert sorted(cart(both)) == [("MED-00013", 3, "STRIP"), ("MED-00025", 2, "STRIP")]
-    assert "और कोई दवा चाहिए" in both["assistant_text"]
+    assert "आगे बताइए।" in both["assistant_text"]
 
 
 def test_kept_medicine_can_be_refused(client, demo_catalogue):
@@ -424,7 +424,7 @@ def test_kept_medicine_can_be_refused(client, demo_catalogue):
         say(client, voice, text)
     refused = say(client, voice, "नहीं")
     # The order already has DOLO 650: offer to finish as well.
-    assert refused["assistant_text"] == "ठीक है, वह दवा नहीं जोड़ी। और कोई दवा चाहिए, या ऑर्डर कन्फर्म करूँ?"
+    assert refused["assistant_text"] == "ठीक है, वह दवा नहीं जोड़ी। आगे बताइए।"
     summary = say(client, voice, "order batao")
     assert [i["medicine_id"] for i in summary["order_summary"]["items"]] == ["MED-00025"]
 

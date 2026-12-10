@@ -1,0 +1,147 @@
+{
+ "name": "live_call_2026_12_10_a",
+ "source": "live call 2026-12-10 (first call; caller transcripts)",
+ "note": "Reviewed 2026-12-10: every turn's cart, question and unresolved list are the intended behaviour.",
+ "turns": [
+  {
+   "say": "एम्लोडेक एटी के 5 पत्ते, एम्लोडेक सी एच के 5 पत्ते",
+   "expect": {
+    "cart": [
+     [
+      "MED-00032",
+      5
+     ],
+     [
+      "MED-00033",
+      5
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [],
+    "status": "ACTIVE"
+   }
+  },
+  {
+   "say": "थायरोनॉर्म 12.5 के 5 पत्ते",
+   "expect": {
+    "cart": [
+     [
+      "MED-00032",
+      5
+     ],
+     [
+      "MED-00033",
+      5
+     ],
+     [
+      "MED-00054",
+      5
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [],
+    "status": "ACTIVE"
+   }
+  },
+  {
+   "say": "पहली वाली",
+   "expect": {
+    "cart": [
+     [
+      "MED-00032",
+      5
+     ],
+     [
+      "MED-00033",
+      5
+     ],
+     [
+      "MED-00054",
+      5
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "लिस्ट में नहीं"
+    ]
+   }
+  },
+  {
+   "say": "नहीं",
+   "expect": {
+    "cart": [
+     [
+      "MED-00032",
+      5
+     ],
+     [
+      "MED-00033",
+      5
+     ],
+     [
+      "MED-00054",
+      5
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "लिस्ट में नहीं"
+    ]
+   }
+  },
+  {
+   "say": "3, तीसरी वाली के 5 पत्ते जोड़ो",
+   "expect": {
+    "cart": [
+     [
+      "MED-00032",
+      5
+     ],
+     [
+      "MED-00033",
+      5
+     ],
+     [
+      "MED-00054",
+      5
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "लिस्ट में नहीं"
+    ]
+   }
+  },
+  {
+   "say": "तीसरी वाली दवाई है",
+   "expect": {
+    "cart": [
+     [
+      "MED-00032",
+      5
+     ],
+     [
+      "MED-00033",
+      5
+     ],
+     [
+      "MED-00054",
+      5
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "लिस्ट में नहीं"
+    ]
+   }
+  }
+ ]
+}

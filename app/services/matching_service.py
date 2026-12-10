@@ -5,7 +5,7 @@ from rapidfuzz import fuzz
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.medicine_aliases import DEFAULT_MEDICINE_ALIASES
+from app.core.medicine_aliases import DEFAULT_MEDICINE_ALIASES, LETTER_NAMES, SPOKEN_BRAND_WORDS
 from app.database.models import Medicine
 from app.repositories.medicine_repository import MedicineRepository
 from app.schemas.matching import MedicineMatchCandidate, MedicineMatchResponse
@@ -254,6 +254,68 @@ class MedicineMatchingService:
             if normalize_text(medicine.medicine_name) in names
         ]
 
+    _NAME_INTRO = re.compile(r"नाम|\bname\b", re.IGNORECASE)
+    _END = r"(?=$|[\s,।.?!])"
+
+    def latinize(self, text: str) -> str:
+        """Devanagari brand words and spelled letters, as Sarvam writes Hindi
+        speech, in the Latin letters the catalogue uses:
+        "एम्लोडेक एटी के 5 पत्ते" -> "amlodac at के 5 पत्ते".
+        Only brands of active products are rewritten; letters only right
+        after their brand and only when brand + letters is a listed product
+        ("एम्लोडेक सी एच" -> "amlodac ch"). A caller's name is never touched."""
+        if not text or self._NAME_INTRO.search(text):
+            return text
+        keys = {brand_key(m.medicine_name) for m in self.repository.list_all_active()}
+        keys.discard("")
+        words = {w for k in keys for w in k.split()}
+        out = text
+        for spoken, latin in sorted(SPOKEN_BRAND_WORDS.items(), key=lambda kv: -len(kv[0])):
+            if all(w in words for w in latin.split()):
+                out = re.sub(rf"(?<!\S){re.escape(spoken)}{self._END}", latin, out)
+        # Live call 2026-12-10: Sarvam wrote AMLODAC as "एमलडॉक", a spelling
+        # not in the list above. A Devanagari word whose sound skeleton is
+        # exactly one listed brand's (एमलडॉक / amlodac: "mldk") is that brand.
+        # Exact skeletons of 4+ sounds only, shared by no other brand: "काफी"
+        # ("kf") is never SAFI ("sf"); near misses still go to a question.
+        skeletons: dict[str, set[str]] = {}
+        for word in {k.split()[0] for k in keys}:
+            if word.isascii() and word.isalpha():
+                skeletons.setdefault(phonetic_key(word), set()).add(word)
+
+        def brand_for(match: re.Match) -> str:
+            token = match.group(0)
+            skeleton = phonetic_key(transliterate_text(token))
+            found = skeletons.get(skeleton, set())
+            return next(iter(found)) if len(skeleton) >= 4 and len(found) == 1 else token
+
+        out = re.sub(r"(?<!\S)[\u0900-\u097F]+(?=$|[\s,।.?!])", brand_for, out)
+        # "100 एमएल" / "100 एम एल" / "100 एम.एल." is 100 ml (SAFI 100ML).
+        out = re.sub(r"(\d)\s*(?:एम\.?\s*एल\.?|एमएल)(?=$|[\s,।?!])", r"\1 ml", out)
+        out = re.sub(r"(\d)\s*(?:एम\.?\s*जी\.?|एमजी)(?=$|[\s,।?!])", r"\1 mg", out)
+        spelled: dict[str, list[str]] = {}
+        for name, letter in LETTER_NAMES.items():
+            spelled.setdefault(letter, []).append(re.escape(name))
+        for key in sorted(keys, key=lambda k: -len(k)):
+            base, *rest = key.split()
+            if not any(len(w) <= 3 and w.isalpha() and w.isascii() for w in rest):
+                continue
+            parts = []
+            for w in rest:
+                if len(w) <= 3 and w.isalpha() and w.isascii():
+                    parts.append(r"\s*".join(f"(?:{'|'.join(spelled.get(ch, []) + [ch])})" for ch in w))
+                else:
+                    parts.append(re.escape(w))
+            pattern = rf"(?<!\S){re.escape(base)}[\s-]*" + r"[\s-]*".join(parts) + self._END
+            out = re.sub(pattern, key, out, flags=re.IGNORECASE)
+        return out
+
+    def brands_in_utterance(self, text: str) -> set[str]:
+        """Brand keys of active products said as whole words ("thyronorm")."""
+        tokens = f" {normalize_text(text)} "
+        keys = {brand_key(m.medicine_name) for m in self.repository.list_all_active()}
+        return {k for k in keys if k and f" {k} " in tokens}
+
     def suggestions_from_utterance(self, text: str) -> list[MedicineMatchCandidate]:
         """Known names inside noisy speech are suggestions, never selections.
 
@@ -265,6 +327,17 @@ class MedicineMatchingService:
         names = {normalize_text(m.medicine_name) for m in medicines}
         lexicon = {name: name for name in names}
         lexicon.update(self._aliases())
+        # "ATORFIT CV 10/75" is said "atorfit CV 10": a combination strength's
+        # second number is dropped in speech. Only a short form that names
+        # exactly one listed product and is no other product's name is used.
+        short: dict[str, set[str]] = {}
+        for medicine in medicines:
+            if re.search(r"\d\s*/\s*\d", medicine.medicine_name):
+                key = normalize_text(re.sub(r"(\d)\s*/\s*\d+(?:\.\d+)?", r"\1", medicine.medicine_name))
+                short.setdefault(key, set()).add(normalize_text(medicine.medicine_name))
+        for key, full in short.items():
+            if len(full) == 1 and key not in names:
+                lexicon.setdefault(key, next(iter(full)))
         spans: dict[str, list[tuple[int, int]]] = {}
         for phrase, name in lexicon.items():
             parts = phrase.split()
@@ -428,6 +501,21 @@ class MedicineMatchingService:
                     "Multiple catalogue variants match. The customer must "
                     "select a specific medicine_id before the item can be added."
                 ),
+            )
+
+        # "amlodac" alone: every listed AMLODAC is a real choice (10, 5, AT,
+        # CH, D, M 50). Offering only the best-scoring two hid the rest.
+        family = sorted(
+            (m for m in medicines if normalized_text and brand_key(m.medicine_name).split()[:len(normalized_text.split())]
+             == normalized_text.split()),
+            key=lambda m: m.medicine_id,
+        )
+        if len({brand_key(m.medicine_name) for m in family}) > 1:
+            return MedicineMatchResponse(
+                status="CLARIFICATION_REQUIRED",
+                requested_text=text,
+                candidates=[_candidate(m, "EXACT_NAME") for m in family],
+                message="The brand has several listed products. The customer must pick one.",
             )
 
         scored = self._best_leading_words(text)

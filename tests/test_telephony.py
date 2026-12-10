@@ -1132,3 +1132,42 @@ def test_repeated_media_packet_is_skipped_not_fatal(simulated_gateway, seed_cata
     assert call.error_category is None
     assert any("telephony.media.stale_packet" in r.message for r in caplog.records)
     assert any("telephony.media.audio_stats" in r.message and "stale=1" in r.message for r in caplog.records)
+
+
+def test_ack_is_not_played_over_a_caller_still_dictating(simulated_gateway, seed_catalogue, monkeypatch, caplog):
+    # Order collecting: the caller paused and went on with the list while the
+    # first batch was being processed. "... जोड़ दी। आगे बताइए।" is only an ack:
+    # it is dropped, the newer turn is answered, and both items are kept.
+    client, stt = simulated_gateway
+    calls, transcribing = [], threading.Event()
+    original = stt.transcribe
+
+    def slow(audio_bytes, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            transcribing.set()
+            time.sleep(0.6)
+        return original(audio_bytes, **kwargs)
+
+    monkeypatch.setattr(stt, "transcribe", slow)
+    stt.text = "add one strip of clomin"
+    with media_socket(client) as ws:
+        ws.send_json(start())
+        drain(ws)
+        send_audio(ws, 1)
+        assert transcribing.wait(5)
+        send_audio(ws, 2)  # spoken while the first turn is still processing
+        while ws.receive_json()["event"] != "media":
+            pass
+        ws.send_json({"event": "stop", "stream_sid": "stream-1"})
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()
+    assert any("telephony.reply.skipped reason=caller_still_dictating" in r.message for r in caplog.records)
+    assert len(calls) == 2
+
+
+def test_collect_ack_detection():
+    from app.api.telephony_routes import is_collect_ack
+    assert is_collect_ack("ठीक है, BRUFEN 400MG की 3 स्ट्रिप जोड़ दी। ऑर्डर में अभी 1 आइटम हैं। आगे बताइए।")
+    assert not is_collect_ack("BRUFEN 200MG चाहिए, 400MG या 600MG?")
+    assert not is_collect_ack("कृपया दवा और मात्रा ध्यान से सुनें। आपके ऑर्डर में: 1) X. सही हो तो कन्फर्म कहें।")

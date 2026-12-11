@@ -43,7 +43,8 @@ def test_unsure_name_is_asked_not_added(client, client_catalogue):
 def test_brand_without_strength_lists_its_variants(client, client_catalogue):
     voice = session(client)
     r = say(client, voice, "एम्लोडेक के 5 पत्ते")
-    assert "1) AMLODAC" in r["assistant_text"] and cart(r) == []
+    # Client call 2026-12-10: all six lines are read out, not the first three.
+    assert "AMLODAC में कौन सी चाहिए: 10, 5, AT, CH, D या M 50" in r["assistant_text"] and cart(r) == []
 
 
 def test_pack_that_does_not_fit_is_asked(client, client_catalogue):
@@ -132,7 +133,9 @@ def test_amlodac_at_letters_are_not_read_as_eighty(client, client_catalogue):
     voice = session(client)
     r = say(client, voice, "एमलोडेक्स एटी के 5 पत्ते")
     assert "AMLODAC AT" in r["assistant_text"] and "साफ़ सुनाई नहीं" not in r["assistant_text"]
-    assert cart(r) == []  # not sure enough to add without a choice
+    # Client call 2026-12-10: the brand and its letters name one line, so it is
+    # added (and read back before confirming) instead of a question loop.
+    assert cart(r) == [("MED-00032", 5, "STRIP")]
 
 
 def test_anafortan_syrup_keeps_its_form(client, client_catalogue):

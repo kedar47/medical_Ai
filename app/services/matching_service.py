@@ -5,7 +5,7 @@ from rapidfuzz import fuzz
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.medicine_aliases import DEFAULT_MEDICINE_ALIASES
+from app.core.medicine_aliases import DEFAULT_MEDICINE_ALIASES, EXACT_ONLY_ALIASES
 from app.database.models import Medicine
 from app.repositories.medicine_repository import MedicineRepository
 from app.schemas.matching import MedicineMatchCandidate, MedicineMatchResponse
@@ -288,8 +288,10 @@ class MedicineMatchingService:
         self, text: str, limit: int | None = None
     ) -> list[tuple[MedicineMatchCandidate, float]]:
         aliases_by_target: dict[str, set[str]] = {}
+        exact_only = {normalize_text(alias) for alias in EXACT_ONLY_ALIASES}
         for alias, target in self._aliases().items():
-            aliases_by_target.setdefault(target, set()).add(alias)
+            if alias not in exact_only:
+                aliases_by_target.setdefault(target, set()).add(alias)
         scored: list[tuple[MedicineMatchCandidate, float]] = []
         for medicine in self.repository.list_all_active():
             name_key = normalize_text(medicine.medicine_name)

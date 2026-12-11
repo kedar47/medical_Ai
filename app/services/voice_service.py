@@ -135,6 +135,11 @@ _PACK_OF_TABLETS = re.compile(r"(?<!\w)\d+\s*['*]?\s*s(?!\w)", re.IGNORECASE)
 _LIQUID = re.compile(r"(?<!\w)(?:syp|syrup|susp|suspension|oil)(?!\w)|^\s*\d+\s*ML\s*$", re.IGNORECASE)
 
 
+# A cream, lotion or gel is counted in pieces (tubes), never strips. Balms and
+# oils keep their own question (_add_candidate).
+_TOPICAL = re.compile(r"(?<![A-Z])(?:CREAM|LOTION|GEL|OINT(?:MENT)?)(?![A-Z])", re.IGNORECASE)
+_BOTTLE_PACK = re.compile(r"(?<![A-Z])(?:BOTT|BOTTLE|DROPS?)(?![A-Z])", re.IGNORECASE)
+_GRAMS_ONLY = re.compile(r"^\s*\d+\s*(?:G|GM)\s*$", re.IGNORECASE)
 _BOX_PACK = re.compile(r"(?<![A-Z])BOX(?:ES)?(?![A-Z])", re.IGNORECASE)
 
 
@@ -142,11 +147,28 @@ def default_unit_for(description: str | None) -> OrderUnit | None:
     """Natural unit when the caller gives only a number: strips for a tablet
     pack ("15'S", "1*S"), bottles for a syrup or suspension, else ask."""
     description = description or ""
+    if _TOPICAL.search(description):
+        return OrderUnit.UNIT
+    # Live call 2026-12-10: "112MG BOTT 100'S" is a bottle of 100, an eye
+    # drop is a bottle, and a 15G gel is one piece, not strips.
+    if _BOTTLE_PACK.search(description):
+        return OrderUnit.BOTTLE
+    if _GRAMS_ONLY.search(description):
+        return OrderUnit.UNIT
     if _PACK_OF_TABLETS.search(description):
         return OrderUnit.STRIP
     if _LIQUID.search(description):
         return OrderUnit.BOTTLE
     return None
+
+def _guess_unit(unit, candidate) -> OrderUnit:
+    """Unit read out in a yes/no question. A cream said in पत्ते is read in
+    its own unit (pieces), never as strips (live call 2026-12-10)."""
+    if _TOPICAL.search(f"{candidate.medicine_name} {candidate.description or ''}") and unit in (
+            OrderUnit.STRIP, OrderUnit.TABLET, None):
+        return OrderUnit.UNIT
+    return unit or default_unit_for(candidate.description) or OrderUnit.STRIP
+
 
 def _text(hi: str, en: str, language: str) -> str:
     return hi if language == "hi" else en
@@ -408,6 +430,7 @@ class VoiceService:
                     409,
                     "Voice session is not active (CONFIRMED).",
                 )
+        self._turn_text = payload.text
         draft = self._handle_utterance(
             voice, state, payload.text, language, parsed=parsed
         )
@@ -796,6 +819,8 @@ class VoiceService:
         - "कैलपोल सिरप 250 एक बोतल": 250 is the listed strength, not a count.
         """
         text = self._GLUED_DO_PATTE.sub("दो पत्ते", text)
+        # Live call 2026-12-10: "डोलो 650 5 पत्ते" was written "22650 5 पत्ते".
+        text = re.sub(r"(?<![\d.])22\s?650(?![\d.])", "डोलो 650", text)
         text = self._spoken_hundreds_to_digits(text)
         text = english_number_words_to_digits(text)
         tokens = text.split()
@@ -1441,7 +1466,7 @@ class VoiceService:
         parts_hi, parts_en = [], []
         for item in group:
             candidate = item.candidates[0]
-            unit = item.unit or default_unit_for(candidate.description) or OrderUnit.STRIP
+            unit = _guess_unit(item.unit, candidate)
             parts_hi.append(f"{spoken_name(candidate)} की {item.quantity} {_unit_label(unit, 'hi')}")
             parts_en.append(f"{item.quantity} {_PLURAL_EN[OrderUnit(unit).value]} of {spoken_name(candidate)}")
         return _text(
@@ -1851,6 +1876,37 @@ class VoiceService:
                 text, language=language, pending=pending
             )
 
+    # Live calls 2026-12-10: "डिस्पिरिन 2", "सेराटॉप लोशन 2", "साफी 100 एम एल की 2":
+    # a count said with no unit at the end of the item.
+    _TRAILING_COUNT = re.compile(
+        r"(?:(?<=\s)(?:के|की|का|वाले|वाली|वाला|नंबर|ke|ki|ka|wale|wali)\s+)?"
+        r"(?<![\d.])(?P<qty>[1-9]\d?)\s*[।.!,]?\s*$",
+        re.IGNORECASE,
+    )
+
+    def _trailing_count(self, text: str, query: str) -> tuple[int, str] | None:
+        """The final bare number is the count, unless it could be the strength
+        or size of the medicine named ("एटोरफिट 20" stays ATORFIT 20, and then
+        the count is asked)."""
+        match = self._TRAILING_COUNT.search(text)
+        if match is None or not query:
+            return None
+        quantity = int(match.group("qty"))
+        if quantity > self.settings.max_order_item_quantity:
+            return None
+        before = text[: match.start()].rstrip(" ,।")
+        if not re.search(r"[^\W\d_]", before):
+            return None
+        candidates = list(self.matching.search(query).candidates)
+        candidates += self.matching.suggestions_from_utterance(before)
+        if not candidates:
+            return None
+        family = candidates + list(self.matching.same_brand(candidates))
+        number = re.compile(rf"(?<![\d.]){quantity}(?![\d])")
+        if any(number.search(f"{c.medicine_name} {c.description or ''}") for c in family):
+            return None
+        return quantity, before
+
     def _handle_add(
         self,
         voice: VoiceSession,
@@ -1861,6 +1917,10 @@ class VoiceService:
     ) -> TurnDraft:
         quantity = parsed.quantity
         unit = parsed.unit
+        if quantity is None and not parsed.medicine_id:
+            counted = self._trailing_count(text, (parsed.medicine_query or "").strip())
+            if counted is not None:
+                quantity, text = counted
         if parsed.medicine_id:
             medicine = self.medicine_repository.get_by_medicine_id(
                 parsed.medicine_id
@@ -2125,6 +2185,19 @@ class VoiceService:
                 )
                 return TurnDraft(intent=VoiceIntent.ADD_ITEM, language=language, candidates=[one],
                                  assistant_text=self._strength_guess_question(state.pending, language))
+            family = None if spoken.strengths else self._brand_family(result.candidates)
+            if family is not None:
+                # Live call 2026-12-10: "एम्लोडेक" was offered 3 of its 6 lines, so
+                # the caller could not pick AMLODAC-CH or AT. The whole family is
+                # read out, short, and a pick by letters ("सी एच वाली") works.
+                self._log_matching("add_family", text, family, None, "CLARIFICATION_REQUIRED")
+                state.pending = VoicePendingState(
+                    kind="candidate", candidates=family, quantity=quantity, unit=unit,
+                    requested_text=query, match_status="CLARIFICATION_REQUIRED",
+                    prompt=self._family_prompt(family, language),
+                )
+                return TurnDraft(intent=VoiceIntent.ADD_ITEM, language=language, candidates=family,
+                                 assistant_text=state.pending.prompt)
             self._log_matching("add_fuzzy", text, result.candidates, None, "CLARIFICATION_REQUIRED")
             state.pending = VoicePendingState(
                 kind="candidate",
@@ -2203,6 +2276,13 @@ class VoiceService:
                 f"{name} डिब्बे में आती है, {UNIT_LABELS_HI.get(unit, 'पत्ते')} में नहीं। कितने डिब्बे चाहिए?",
                 f"{name} comes in boxes, not {unit.value.lower()}s. How many boxes?", language))
         forms = self._families(f"{candidate.medicine_name} {candidate.description or ''}")
+        if unit in (OrderUnit.STRIP, OrderUnit.TABLET) and default_unit_for(
+            candidate.description
+        ) == OrderUnit.UNIT and not forms & {"balm", "oil"}:
+            # Live call 2026-12-10: CERATOP CREAM was asked in strips and saved
+            # as "1 गोली". Like पत्ते for a syrup, a cream is counted in pieces;
+            # the question and the read-back say "यूनिट".
+            unit = OrderUnit.UNIT
         if forms & {"balm", "oil"} and (unit in (OrderUnit.STRIP, OrderUnit.TABLET)
                                         or ("balm" in forms and unit == OrderUnit.BOTTLE)):
             # Live call: "DR ORTHO BALM 5 पत्ते". A balm or oil does not come in
@@ -2248,15 +2328,29 @@ class VoiceService:
             return TurnDraft(intent=VoiceIntent.ADD_ITEM, language=language, assistant_text=_text(
                 f"{label} की {quantity} {unit_word} पहले से ऑर्डर में है, दोबारा नहीं जोड़ी।",
                 f"{label}, {quantity} {unit_word}, is already in the order; not added again.", language))
+        # Live call 2026-12-10: BRUFEN 400 x3 was in the order; answers to two
+        # later questions added 2 and then 3 more, so the order held 8 while
+        # the caller heard "2 जोड़ दी". A new count for an item already in the
+        # order replaces it, and the caller hears both numbers. With "और /
+        # more" in the caller's words the count is still added.
+        earlier = None if self._ADD_MORE.search(normalize_text(getattr(self, "_turn_text", ""))) else next(
+            (i for i in voice.order_session.items if i.medicine_id == candidate.medicine_id
+             and i.unit == unit.value), None)
+        previous = earlier.quantity if earlier is not None else None
         try:
-            order_session = self.orders.add_item(
-                voice.order_session.session_id,
-                OrderItemAdd(
-                    medicine_id=candidate.medicine_id,
-                    quantity=quantity,
-                    unit=unit,
-                ),
-            )
+            if earlier is not None:
+                order_session = self.orders.update_item(
+                    voice.order_session.session_id, earlier.id,
+                    OrderItemUpdate(quantity=quantity, unit=unit))
+            else:
+                order_session = self.orders.add_item(
+                    voice.order_session.session_id,
+                    OrderItemAdd(
+                        medicine_id=candidate.medicine_id,
+                        quantity=quantity,
+                        unit=unit,
+                    ),
+                )
         except OrderError:
             state.pending = VoicePendingState(
                 kind="quantity",
@@ -2296,6 +2390,12 @@ class VoiceService:
         if resumed is not None:
             next_hi = "अब " + self._deferred_question(resumed, "hi")
             next_en = "Next: " + self._deferred_question(resumed, "en")
+        if previous is not None:
+            unit_word = _unit_label(unit, language)
+            return TurnDraft(intent=VoiceIntent.UPDATE_ITEM, language=language, assistant_text=_text(
+                f"ठीक है, {label} पहले {previous} {unit_word} थी, अब {quantity} {unit_word} कर दी। " + next_hi,
+                f"Okay, {label} was {previous} {unit_word}, now {quantity} {unit_word}. " + next_en,
+                language), order_summary=summary)
         return TurnDraft(
             intent=VoiceIntent.ADD_ITEM,
             language=language,
@@ -2479,6 +2579,10 @@ class VoiceService:
         switched = self._names_another_medicine(
             text, {c.medicine_name for c in pending.candidates}
         )
+        lettered = None if switched is not None else self._variant_letters_pick(text, pending.candidates)
+        if lettered is not None:
+            # "सी एच वाली" / "एटी वाली" after "AMLODAC में कौन सी: 10, 5, AT, CH ...".
+            return self._add_picked(voice, state, pending, lettered, text, language)
         picked = self._numbered_pick(text, pending)
         if switched is None and picked is not None:
             # Live call 2026-12-09: "1" after "1) APDROP DM ... 2) APDROP ..." was not a pick.
@@ -2918,7 +3022,7 @@ class VoiceService:
                 f"Do you want {label}? Please say yes or no.",
                 language,
             )
-        unit = pending.unit or default_unit_for(candidate.description) or OrderUnit.STRIP
+        unit = _guess_unit(pending.unit, candidate)
         return _text(
             f"क्या आपको {label} की {pending.quantity} {_unit_label(unit, 'hi')} चाहिए? हाँ या नहीं बोलें।",
             f"Do you want {pending.quantity} {_PLURAL_EN[OrderUnit(unit).value]} of {label}? Please say yes or no.",
@@ -3216,6 +3320,9 @@ class VoiceService:
                     # "char sau ke do patte" for a pending BRUFEN 200: BRUFEN 400,
                     # and the two strips are kept.
                     count = None if quantity is None or str(quantity) in said_strengths else quantity
+                    # Live call 2026-12-10: "400" while CORFLAM's bottles were
+                    # asked dropped CORFLAM. Keep its question for afterwards.
+                    self._defer(state, pending)
                     state.pending = None
                     return self._offer_by_strength(
                         voice, state, value, language, count, unit if count else None
@@ -4107,6 +4214,94 @@ class VoiceService:
                 language,
             ),
         )
+
+    def _family_members(self, candidates) -> tuple[str, list[MedicineMatchCandidate]] | None:
+        """Every catalogue line of the one brand the candidates share:
+        AMLODAC -> AMLODAC-10, -5, -AT, -CH, -D, -M 50."""
+        heads = {normalize_text(c.medicine_name).split()[0] for c in candidates if normalize_text(c.medicine_name)}
+        if len(heads) != 1:
+            return None
+        head = heads.pop()
+        members = [
+            MedicineMatchCandidate(medicine_id=m.medicine_id, medicine_name=m.medicine_name,
+                                   description=m.description, match_type="FUZZY_SUGGESTION")
+            for m in sorted(self.matching.repository.list_all_active(), key=lambda m: m.medicine_id)
+            if normalize_text(m.medicine_name).split()[:1] == [head]
+        ]
+        return head, members
+
+    def _brand_family(self, candidates) -> list[MedicineMatchCandidate] | None:
+        found = self._family_members(candidates)
+        if found is None:
+            return None
+        _, members = found
+        ids = {m.medicine_id for m in members}
+        if not 2 <= len(members) <= 8 or not all(c.medicine_id in ids for c in candidates):
+            return None
+        if len(members) <= len(candidates):
+            return None  # nothing was left out of the question
+        if len({normalize_text(m.medicine_name) for m in members}) < len(members):
+            return None  # same name, different packs: the usual variant question
+        return members
+
+    @staticmethod
+    def _variant_suffix(name: str) -> str:
+        words = normalize_text(name).split()[1:]
+        return " ".join(words)
+
+    def _family_prompt(self, family, language: str) -> str:
+        brand = normalize_text(family[0].medicine_name).split()[0].upper()
+        tails = [self._variant_suffix(m.medicine_name).upper() or brand for m in family]
+        listed = ", ".join(tails[:-1]) + _text(" या ", " or ", language) + tails[-1]
+        return _text(f"{brand} में कौन सी चाहिए: {listed}? आप पहली, दूसरी भी बोल सकते हैं।",
+                     f"Which {brand} do you want: {listed}? You can also say first or second.", language)
+
+    _LETTER_NAMES = {
+        "ए": "a", "बी": "b", "सी": "c", "डी": "d", "ई": "e", "एफ": "f", "जी": "g", "एच": "h",
+        "आई": "i", "जे": "j", "एल": "l", "एम": "m", "एन": "n", "ओ": "o", "पी": "p", "आर": "r",
+        "एस": "s", "टी": "t", "यू": "u", "वी": "v", "एक्स": "x", "जेड": "z",
+        "एटी": "at", "सीएच": "ch", "सीवी": "cv", "डीएम": "dm", "पीडी": "pd", "केटी": "kt", "एलपी": "lp",
+    }
+
+    def _variant_letters_pick(self, text: str, candidates) -> MedicineMatchCandidate | None:
+        """A variant named by its letters, from the whole brand family. Only an
+        exact, single match is taken; anything else keeps the question."""
+        found = self._family_members(candidates)
+        if found is None:
+            return None
+        _, members = found
+        tokens = normalize_text(text).split()
+        letters, run = [], ""
+        for token in tokens:
+            latin = self._LETTER_NAMES.get(token)
+            if latin is None and re.fullmatch(r"[a-z]{1,2}", token):
+                latin = token
+            if latin is not None:
+                run += latin
+            elif run:
+                letters.append(run)
+                run = ""
+        if run:
+            letters.append(run)
+        if len(letters) != 1:
+            return None
+        spoken = letters[0]
+        digits = {t for t in tokens if t.isdigit()}
+
+        def lettered(member):
+            return "".join(w for w in self._variant_suffix(member.medicine_name).split() if w.isalpha())
+
+        for wanted in (spoken, {"ph": "ch"}.get(spoken)):
+            if not wanted:
+                continue
+            hits = [m for m in members if lettered(m) == wanted]
+            if len(hits) > 1 and digits:
+                hits = [m for m in hits if digits & set(self._variant_suffix(m.medicine_name).split())]
+            if len(hits) == 1:
+                return hits[0]
+            if hits:
+                return None
+        return None
 
     def _candidate_prompt(
         self,

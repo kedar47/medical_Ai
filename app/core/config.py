@@ -128,6 +128,12 @@ class Settings(BaseSettings):
     voice_order_extractor: str = Field(default="off", pattern="^(off|sarvam)$")
     sarvam_llm_model: str = "sarvam-105b-conversations"
     sarvam_llm_timeout_seconds: float = Field(default=3.0, gt=0, le=15)
+    # Answers to an open question ("चार सौ वाली तीन पत्ता") read by Sarvam's chat
+    # model: option number, yes/no, skip, repeat. The model never picks a
+    # medicine ID; VoiceService checks each answer against the caller's words.
+    # "off" keeps the word-list rules only. Uses SARVAM_API_KEY.
+    voice_turn_reader: str = Field(default="off", pattern="^(off|sarvam)$")
+    voice_turn_reader_timeout_seconds: float = Field(default=1.5, gt=0, le=10)
 
 
 @lru_cache

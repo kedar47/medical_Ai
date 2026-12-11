@@ -232,6 +232,15 @@ SUMMARY_PHRASES = (
     "ऑर्डर बताइए",
     "ऑर्डर दिखाइए",
     "ऑर्डर सारांश",
+    # "repeat": the caller asks to hear the order again.
+    "फिर से बताइए",
+    "फिर से बताओ",
+    "दोबारा बताइए",
+    "दोबारा बताओ",
+    "क्या क्या लिखा",
+    "repeat order",
+    "repeat karo",
+    "phir se batao",
 )
 
 END_PHRASES = (
@@ -641,6 +650,24 @@ ORDINAL_WORDS = {
     "तीसरी": 3,
     "चौथा": 4,
     "पांचवां": 5,
+    # Feminine/oblique forms ("चौथी वाली", "छठी वाली") and Hinglish.
+    "चौथी": 4,
+    "चौथे": 4,
+    "पांचवी": 5,
+    "पाँचवीं": 5,
+    "पांचवीं": 5,
+    "पाँचवां": 5,
+    "पाँचवी": 5,
+    "पांचवे": 5,
+    "छठी": 6,
+    "छठा": 6,
+    "छठे": 6,
+    "chautha": 4,
+    "chauthi": 4,
+    "panchvi": 5,
+    "panchva": 5,
+    "sixth": 6,
+    "6th": 6,
 }
 
 CONTROL_INTENTS = {
@@ -1487,6 +1514,26 @@ _AFFIRMATIVE_FILLERS = {
     "ji", "जी", "hai", "है", "chahiye", "चाहिए", "चाहिये", "please", "sir", "सर",
     "kar", "करो", "karo", "kardo", "कर", "dijiye", "दीजिए",
 }
+
+
+# The caller says the order is complete. "बस" / "नहीं" / "इतना ही" are
+# covered by is_nothing_more; these are the phrases it does not cover.
+DONE_PHRASES = (
+    "हो गया", "हो गई", "हो गए", "ho gaya", "ho gya", "ho gayi", "ऑर्डर पूरा", "order pura",
+    "order poora", "order complete", "order done", "that's all", "thats all", "that is all",
+    "इतनी ही", "इतने ही", "itna hi", "और कुछ नहीं", "aur kuch nahi",
+)
+
+
+def is_done_request(text: str) -> bool:
+    """The order is complete ("बस", "हो गया", "ऑर्डर पूरा", "that's all").
+
+    Short phrases only: "BRUFEN 400 हो गया तो DOLO भी" is still dictation.
+    """
+    if is_nothing_more(text):
+        return True
+    normalized = normalize_text(text)
+    return len(normalized.split()) <= 6 and _contains_any(normalized, DONE_PHRASES)
 
 
 def is_plain_affirmative(text: str) -> bool:

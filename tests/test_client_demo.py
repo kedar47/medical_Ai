@@ -492,7 +492,7 @@ def test_number_that_is_a_strength_is_still_a_strength(client, client_catalogue)
 def test_brand_question_lists_every_line_and_takes_letters(client, client_catalogue, reply, expected):
     voice = session(client)
     r = say(client, voice, "एम्लोडेक 2 पत्ते")
-    assert "10, 5, AT, CH, D या M 50" in r["assistant_text"]
+    assert all(f"AMLODAC {v}" in r["assistant_text"] for v in ("10", "5", "AT", "CH", "D", "M 50"))
     r = say(client, voice, reply)
     assert cart(r) == [(expected, 2, "STRIP")], r["assistant_text"]
 

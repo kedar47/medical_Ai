@@ -30,11 +30,11 @@ def test_add_then_confirm_in_one_sentence_reads_back_and_saves_once(client, clie
     say(client, voice, "डोलो 650 के 2 पत्ते")
     r = say(client, voice, "डॉक्टर ऑर्थो ऑयल 60 एमएल 5 ऐड करो, ऑर्डर कन्फर्म करो")
     assert "DR ORTHO OIL 60ML की 5 बोतल" in r["assistant_text"] and "BALM" not in r["assistant_text"]
-    assert db_session.scalar(select(func.count()).select_from(Order)) == 0
-    r = say(client, voice, "हाँ")
-    assert (OIL_60, 5, "BOTTLE") in cart(r)
+    # The add and the whole order are read back in that same turn; nothing
+    # is saved until the caller approves that read-back.
     assert "आपके ऑर्डर में" in r["assistant_text"] and "DR ORTHO OIL 60ML - 5 बोतल" in r["assistant_text"]
-    assert db_session.scalar(select(func.count()).select_from(Order)) == 0  # the change is reviewed first
+    assert (OIL_60, 5, "BOTTLE") in cart(r)
+    assert db_session.scalar(select(func.count()).select_from(Order)) == 0
     say(client, voice, "हाँ")
     say(client, voice, "हाँ")
     assert db_session.scalar(select(func.count()).select_from(Order)) == 1
@@ -68,10 +68,8 @@ def test_new_tablet_during_syrup_question_keeps_both(client, client_catalogue):
     r = say(client, voice, "क्रेमाफाइन फ्रेश टैबलेट 5 पत्ते")
     assert "CREMAFINE FRESH TAB की 5 स्ट्रिप" in r["assistant_text"]
     r = say(client, voice, "मिक्स्ड फ्रूट")  # answers the syrup question, with its own count
-    assert cart(r) == [("MED-00022", 2, "BOTTLE")]
-    assert "CREMAFINE FRESH TAB की 5 स्ट्रिप" in r["assistant_text"]
-    r = say(client, voice, "हाँ")
-    assert ("MED-00024", 5, "STRIP") in cart(r) and len(cart(r)) == 2
+    # The tablet was a clear unique match and is already in; the syrup is added now.
+    assert sorted(cart(r)) == [("MED-00022", 2, "BOTTLE"), ("MED-00024", 5, "STRIP")]
 
 
 def test_filler_words_are_not_reported_as_medicines_not_added(client):

@@ -379,10 +379,11 @@ def test_dolo_heard_as_22650(client, client_catalogue):
     assert cart(added) == [("MED-00025", 5, "STRIP")]
 
 
-def test_count_for_item_already_in_order_replaces_and_other_question_is_kept(client, client_catalogue):
+def test_count_for_item_already_in_order_is_added_with_the_total_and_other_question_is_kept(client, client_catalogue):
     """Live call 2026-12-10: BRUFEN 400 x3 grew to 8 strips through later
     answers while the caller heard "2 जोड़ दी", and "400" said while CORFLAM's
-    bottles were asked dropped CORFLAM."""
+    bottles were asked dropped CORFLAM. A new count is added (owner's decision
+    2026-12-11) and the caller hears the new total."""
     voice = session(client)
     say(client, voice, "मेरा नाम टेस्ट है")
     say(client, voice, "ब्रूफेन 200 के 5 पत्ते, ब्रूफेन 400 के 3 पत्ते")
@@ -390,11 +391,11 @@ def test_count_for_item_already_in_order_replaces_and_other_question_is_kept(cli
     assert "CORFLAM" in asked["assistant_text"] and "बोतल" in asked["assistant_text"]
     say(client, voice, "400")
     changed = say(client, voice, "2")
-    assert "पहले 3 स्ट्रिप थी, अब 2 स्ट्रिप कर दी" in changed["assistant_text"]
+    assert "BRUFEN 400MG की 2 स्ट्रिप और जोड़ दी, अब कुल 5 स्ट्रिप" in changed["assistant_text"]
     assert "CORFLAM" in changed["assistant_text"]
-    assert ("MED-00014", 2, "STRIP") in cart(changed)
+    assert ("MED-00014", 5, "STRIP") in cart(changed)
     done = say(client, voice, "2")
-    assert sorted(cart(done)) == [("MED-00006", 2, "BOTTLE"), ("MED-00013", 5, "STRIP"), ("MED-00014", 2, "STRIP")]
+    assert sorted(cart(done)) == [("MED-00006", 2, "BOTTLE"), ("MED-00013", 5, "STRIP"), ("MED-00014", 5, "STRIP")]
 
 
 def test_cream_is_counted_in_pieces_not_strips(client, client_catalogue):
@@ -410,9 +411,12 @@ def test_cream_is_counted_in_pieces_not_strips(client, client_catalogue):
     # caller is told it comes in pieces and the count is asked again.
     asked = say(client, voice, "सेरेटॉप क्रीम के 2 पत्ते")
     assert asked["assistant_text"] == "CERATOP CREAM 100GM पत्ते में नहीं आती, पीस में आती है। कितने पीस चाहिए?"
+    # A new count is added to the line, and the total is said (owner's
+    # decision 2026-12-11).
     changed = say(client, voice, "2")
+    assert "2 यूनिट और जोड़ दी, अब कुल 3 यूनिट" in changed["assistant_text"]
     assert "स्ट्रिप" not in changed["assistant_text"] and "गोली" not in changed["assistant_text"]
-    assert cart(changed) == [("MED-00057", 2, "UNIT")], changed["assistant_text"]
+    assert cart(changed) == [("MED-00057", 3, "UNIT")], changed["assistant_text"]
 
 
 def test_safi_heard_as_shasi(client, client_catalogue):

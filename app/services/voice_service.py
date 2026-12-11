@@ -2814,29 +2814,22 @@ class VoiceService:
             return TurnDraft(intent=VoiceIntent.ADD_ITEM, language=language, assistant_text=_text(
                 f"{label} की {quantity} {unit_word} पहले से ऑर्डर में है, दोबारा नहीं जोड़ी।",
                 f"{label}, {quantity} {unit_word}, is already in the order; not added again.", language))
-        # Live call 2026-12-10: BRUFEN 400 x3 was in the order; answers to two
-        # later questions added 2 and then 3 more, so the order held 8 while
-        # the caller heard "2 जोड़ दी". A new count for an item already in the
-        # order replaces it, and the caller hears both numbers. With "और /
-        # more" in the caller's words the count is still added.
-        earlier = None if self._ADD_MORE.search(normalize_text(getattr(self, "_turn_text", ""))) else next(
-            (i for i in voice.order_session.items if i.medicine_id == candidate.medicine_id
-             and i.unit == unit.value), None)
+        # A new count for an item already in the order is added to it (owner's
+        # decision 2026-12-11). Live call 2026-12-10: BRUFEN 400 x3 grew to 8
+        # while the caller heard only "2 जोड़ दी", so the reply now says the
+        # new total. The same count said again is a repeat (above).
+        earlier = next((i for i in voice.order_session.items if i.medicine_id == candidate.medicine_id
+                        and i.unit == unit.value), None)
         previous = earlier.quantity if earlier is not None else None
         try:
-            if earlier is not None:
-                order_session = self.orders.update_item(
-                    voice.order_session.session_id, earlier.id,
-                    OrderItemUpdate(quantity=quantity, unit=unit))
-            else:
-                order_session = self.orders.add_item(
-                    voice.order_session.session_id,
-                    OrderItemAdd(
-                        medicine_id=candidate.medicine_id,
-                        quantity=quantity,
-                        unit=unit,
-                    ),
-                )
+            order_session = self.orders.add_item(
+                voice.order_session.session_id,
+                OrderItemAdd(
+                    medicine_id=candidate.medicine_id,
+                    quantity=quantity,
+                    unit=unit,
+                ),
+            )
         except OrderError as exc:
             if exc.status_code == 422:
                 # The catalogue sells it in another pack ("15'S" tablets asked
@@ -2883,8 +2876,8 @@ class VoiceService:
         if previous is not None:
             unit_word = _unit_label(unit, language)
             return TurnDraft(intent=VoiceIntent.UPDATE_ITEM, language=language, assistant_text=_text(
-                f"ठीक है, {label} पहले {previous} {unit_word} थी, अब {quantity} {unit_word} कर दी। " + next_hi,
-                f"Okay, {label} was {previous} {unit_word}, now {quantity} {unit_word}. " + next_en,
+                f"ठीक है, {label} की {quantity} {unit_word} और जोड़ दी, अब कुल {previous + quantity} {unit_word}। " + next_hi,
+                f"Okay, added {quantity} more {unit_word} of {label}, {previous + quantity} {unit_word} in all. " + next_en,
                 language), order_summary=summary)
         return TurnDraft(
             intent=VoiceIntent.ADD_ITEM,

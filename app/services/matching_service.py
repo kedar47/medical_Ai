@@ -201,6 +201,43 @@ def _score_text(value: str, targets: set[str]) -> float:
     return max(scores, default=0.0)
 
 
+# Everyday words never part of a sounded-out name ("मुझे चाहिए", "के दो").
+_RUN_STOP_WORDS = frozenset((
+    "के", "की", "का", "को", "में", "से", "है", "हैं", "और", "मुझे", "चाहिए", "चाहिये", "दो", "दें", "दे", "दीजिए",
+    "पत्ते", "पत्ता", "बोतल", "डिब्बे", "डिब्बा", "टैब", "टैबलेट", "सिरप", "वाली", "वाला", "वाले", "जी", "हाँ", "हां",
+    "नहीं", "भी", "कर", "ऐड", "एक", "तीन", "चार", "पांच", "पाँच", "ये", "यह", "वो", "भेज", "नाम", "मेरा",
+))
+
+
+def _spelled_letters(word: str) -> str | None:
+    """"एपी" is the letters A and P said as one word; None if it is not
+    made only of letter names."""
+    names = sorted(LETTER_NAMES, key=len, reverse=True)
+
+    def split(rest: str) -> str | None:
+        if not rest:
+            return ""
+        for name in names:
+            if rest.startswith(name):
+                tail = split(rest[len(name):])
+                if tail is not None:
+                    return LETTER_NAMES[name] + tail
+        return None
+
+    letters = split(word)
+    return letters if letters and len(letters) >= 2 else None
+
+
+def _one_apart(a: str, b: str) -> bool:
+    """Sound skeletons that differ by one sound (changed, added or dropped)."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    short, long_ = sorted((a, b), key=len)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
 def brand_key(name: str) -> str:
     """A product name without its strength words: "ATORFIT 10" -> "atorfit",
     "ATORVA-40" -> "atorva", "AMLODAC-AT" -> "amlodac at"."""
@@ -290,6 +327,7 @@ class MedicineMatchingService:
             return next(iter(found)) if len(skeleton) >= 4 and len(found) == 1 else token
 
         out = re.sub(r"(?<!\S)[\u0900-\u097F]+(?=$|[\s,।.?!])", brand_for, out)
+        out = self._join_spoken_runs(out, keys, skeletons)
         # "100 एमएल" / "100 एम एल" / "100 एम.एल." is 100 ml (SAFI 100ML).
         out = re.sub(r"(\d)\s*(?:एम\.?\s*एल\.?|एमएल)(?=$|[\s,।?!])", r"\1 ml", out)
         out = re.sub(r"(\d)\s*(?:एम\.?\s*जी\.?|एमजी)(?=$|[\s,।?!])", r"\1 mg", out)
@@ -309,6 +347,90 @@ class MedicineMatchingService:
             pattern = rf"(?<!\S){re.escape(base)}[\s-]*" + r"[\s-]*".join(parts) + self._END
             out = re.sub(pattern, key, out, flags=re.IGNORECASE)
         return out
+
+    def near_brand(self, text: str) -> tuple[str, str] | None:
+        """A Devanagari word, said with a count or strength, that is one sound
+        away from exactly one listed brand: ("एमलोडॉप", "AMLODAC"). Only for a
+        question to the caller; it is never treated as that brand by itself."""
+        keys = {brand_key(m.medicine_name) for m in self.repository.list_all_active()}
+        names = {k.split()[0]: m.medicine_name.split()[0].split("-")[0]
+                 for m in self.repository.list_all_active() for k in [brand_key(m.medicine_name)] if k}
+        skeletons: dict[str, set[str]] = {}
+        for word in {k.split()[0] for k in keys if k}:
+            if word.isascii() and word.isalpha():
+                skeletons.setdefault(phonetic_key(word), set()).add(word)
+        parts = [p for p in re.split(r"[,।]", text) if re.search(r"\d|पत्ते|पत्ता|बोतल|डब्बे|डिब्बे|स्ट्रिप|टैब|सिरप", p)]
+        counts: dict[str, int] = {}
+        for part in parts:
+            for token in set(re.findall(r"[\u0900-\u097F]+", part)):
+                counts[token] = counts.get(token, 0) + 1
+        # Only a name repeated over two or more items of a list: one item is
+        # already offered by the matcher as a question of its own.
+        for part in parts:
+            for token in [t for t in re.findall(r"[\u0900-\u097F]+", part) if counts.get(t, 0) >= 2]:
+                if len(token) < 5 or token in _RUN_STOP_WORDS or token in SPOKEN_BRAND_WORDS:
+                    continue
+                skeleton = phonetic_key(transliterate_text(token))
+                if len(skeleton) < 4 or skeleton in skeletons:
+                    continue
+                known = self.search(token)
+                if known.status in ("EXACT_MATCH", "STRICT_MATCH") or any(
+                        c.match_type != "FUZZY_SUGGESTION" for c in known.candidates):
+                    continue  # an alias already names it
+                if known.candidates and self.is_clear_winner(token, known.candidates[0]):
+                    continue  # "आर्ट्रोफेट": the matcher already takes ATORFIT with a count
+                near = {w for s, ws in skeletons.items() if len(s) >= 4 and _one_apart(skeleton, s) for w in ws}
+                if len(near) == 1:
+                    brand = near.pop()
+                    return token, names.get(brand, brand).upper()
+        return None
+
+    @staticmethod
+    def _join_spoken_runs(text: str, keys: set[str], skeletons: dict[str, set[str]]) -> str:
+        """A run of 1-3 Devanagari words read letter by letter / sound by sound.
+
+        Exact only: "ए पी ड्रॉप" (a + p + drop) is APDROP and "अटोरवा"
+        (atorva) is ATORVA, both as catalogue brands (live call 2026-12-11:
+        APDROP was lost, ATORVA 10 was "not in our list"). A run one sound
+        away from exactly one brand ("फोर फ्लैम" ~ CORFLAM) is only written as
+        one Latin word, so the matcher can offer it as a question; it is never
+        turned into the brand. Number words in it ("फोर") then stay a name.
+        """
+        brand_words = {k.split()[0].replace("-", "") for k in keys}
+        brand_words = {w for w in brand_words if w.isascii() and w.isalpha() and len(w) >= 4}
+        words = text.split(" ")
+        out: list[str] = []
+        i = 0
+        while i < len(words):
+            done = False
+            for n in (3, 2, 1):
+                run = words[i:i + n]
+                if len(run) < n:
+                    continue
+                tail = re.search(r"[,।.?!]+$", run[-1])
+                core = run[:-1] + [run[-1][:tail.start()] if tail else run[-1]]
+                if not all(w and re.fullmatch(r"[ऀ-ॿ]+", w) for w in core):
+                    continue
+                joined = "".join(LETTER_NAMES.get(w) or _spelled_letters(w) or transliterate_text(w) for w in core)
+                joined = re.sub(r"[^a-z]", "", joined.lower())
+                replacement = None
+                if joined in brand_words:
+                    replacement = joined
+                elif n >= 2 and not set(core) & _RUN_STOP_WORDS:
+                    key = phonetic_key(joined.replace("ph", "f"))
+                    near = {w for skel, ws in skeletons.items() if len(skel) >= 5 and _one_apart(key, skel)
+                            for w in ws}
+                    if len(near) == 1:
+                        replacement = joined.replace("ph", "f").replace("ai", "a")
+                if replacement:
+                    out.append(replacement + (tail.group(0) if tail else ""))
+                    i += n
+                    done = True
+                    break
+            if not done:
+                out.append(words[i])
+                i += 1
+        return " ".join(out)
 
     def brands_in_utterance(self, text: str) -> set[str]:
         """Brand keys of active products said as whole words ("thyronorm")."""

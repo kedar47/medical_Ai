@@ -1,0 +1,776 @@
+{
+ "name": "live_call_2026_12_09_long_a",
+ "source": "Plivo call 2026-12-09 12:51 (call_d738b7df)",
+ "note": "Plivo call 2026-12-09 12:51 (call_d738b7df), 28 turns. Reviewed 2026-12-11 (order collecting): no read-back while dictating; 'छोड़ दो' (turn 23) goes back to the parked CREMAFFIN choice, 'नहीं चाहिए' (25) skips only it, THYRONORM added at 26, one read-back at 27, saved at 28.",
+ "turns": [
+  {
+   "say": "मुझे डी आर ऑर्थो गम के 5 पैकेट चाहिए।",
+   "expect": {
+    "cart": [],
+    "question_options": [
+     "MED-00045"
+    ],
+    "unresolved": [],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "1 वी आर अर्थ बॉम्ब 5।",
+   "expect": {
+    "cart": [],
+    "question_options": [],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "DR Orthovam.",
+   "expect": {
+    "cart": [],
+    "question_options": [
+     "MED-00045",
+     "MED-00046",
+     "MED-00047",
+     "MED-00048"
+    ],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "डीआर ऑर्थो बॉम चाहिए, 5 डब्बी।",
+   "expect": {
+    "cart": [],
+    "question_options": [
+     "MED-00045"
+    ],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "5 डब्बे।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00045",
+      5
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "4000 ml.",
+   "expect": {
+    "cart": [
+     [
+      "MED-00045",
+      5
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "काफी 100 एम एल की दो बोतल ऐड कर दो। काफी 200 एम एल की दो बोतल ऐड कर दो।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00045",
+      5
+     ]
+    ],
+    "question_options": [
+     "MED-00049"
+    ],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "काफी 100 एम एल की बोतल।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [
+     "MED-00050"
+    ],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "Coffee.",
+   "expect": {
+    "cart": [
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [
+     "MED-00050"
+    ],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "काफी 100 एम एल आयरोनॉर्म।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [
+     "MED-00052"
+    ],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "S A F I 100 M L.",
+   "expect": {
+    "cart": [
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [
+     "MED-00052"
+    ],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "नहीं।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "Kaafi. So MA.",
+   "expect": {
+    "cart": [
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब",
+     "kaafi so ma"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "Cremafine Fresh.",
+   "expect": {
+    "cart": [
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [
+     "MED-00024"
+    ],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब",
+     "kaafi so ma"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "अभी नहीं, बाद करवानी है।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [
+     "MED-00024"
+    ],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब",
+     "kaafi so ma",
+     "अभी नहीं बाद करवानी"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "5।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00024",
+      5
+     ],
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब",
+     "kaafi so ma",
+     "अभी नहीं बाद करवानी"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "5।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00024",
+      5
+     ],
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब",
+     "kaafi so ma",
+     "अभी नहीं बाद करवानी"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "क्रेमाफाइन सिरप 5 बोतल ऐड कर दूँ।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00024",
+      5
+     ],
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब",
+     "kaafi so ma",
+     "अभी नहीं बाद करवानी",
+     "cremafine सिरप दूँ"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "ग्रेमाफिन सिरप 5 बॉटल ऐड कर दो।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00024",
+      5
+     ],
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [
+     "MED-00021",
+     "MED-00022",
+     "MED-00023",
+     "MED-00024"
+    ],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब",
+     "kaafi so ma",
+     "अभी नहीं बाद करवानी",
+     "cremafine सिरप दूँ"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "Cremafin mixed fruit syrup 4 bottles. Cremafin syrup mixed fruit.",
+   "expect": {
+    "cart": [
+     [
+      "MED-00024",
+      5
+     ],
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [
+     "MED-00021",
+     "MED-00022",
+     "MED-00023"
+    ],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब",
+     "kaafi so ma",
+     "अभी नहीं बाद करवानी",
+     "cremafine सिरप दूँ"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "सिनामासिन मिक्स्ड फ्रूट सिरप 4 बोतल ऐड कर दूँ।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00024",
+      5
+     ],
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब",
+     "kaafi so ma",
+     "अभी नहीं बाद करवानी",
+     "cremafine सिरप दूँ",
+     "सिनामासिन मिक्स्ड फ्रूट सिरप दूँ"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "Kamaf and mixed fruit.",
+   "expect": {
+    "cart": [
+     [
+      "MED-00024",
+      5
+     ],
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब",
+     "kaafi so ma",
+     "अभी नहीं बाद करवानी",
+     "cremafine सिरप दूँ",
+     "सिनामासिन मिक्स्ड फ्रूट सिरप दूँ",
+     "kamaf mixed fruit"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "छोड़ दो।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00024",
+      5
+     ],
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [
+     "MED-00021",
+     "MED-00022",
+     "MED-00023"
+    ],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब",
+     "kaafi so ma",
+     "अभी नहीं बाद करवानी",
+     "cremafine सिरप दूँ",
+     "सिनामासिन मिक्स्ड फ्रूट सिरप दूँ",
+     "kamaf mixed fruit"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "छोड़ दो, बोल तो दिया।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00024",
+      5
+     ],
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [
+     "MED-00021",
+     "MED-00022",
+     "MED-00023"
+    ],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब",
+     "kaafi so ma",
+     "अभी नहीं बाद करवानी",
+     "cremafine सिरप दूँ",
+     "सिनामासिन मिक्स्ड फ्रूट सिरप दूँ",
+     "kamaf mixed fruit"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "नहीं चाहिए।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00024",
+      5
+     ],
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब",
+     "kaafi so ma",
+     "अभी नहीं बाद करवानी",
+     "cremafine सिरप दूँ",
+     "सिनामासिन मिक्स्ड फ्रूट सिरप दूँ",
+     "kamaf mixed fruit"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "थायरोनॉर्म 12.5 के 5 पत्ते ऐड कर दें।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00024",
+      5
+     ],
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ],
+     [
+      "MED-00054",
+      5
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [
+     "वी आर अर्थ बॉम्ब",
+     "kaafi so ma",
+     "अभी नहीं बाद करवानी",
+     "cremafine सिरप दूँ",
+     "सिनामासिन मिक्स्ड फ्रूट सिरप दूँ",
+     "kamaf mixed fruit"
+    ],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ",
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "ऑर्डर कन्फर्म कर दो।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00024",
+      5
+     ],
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ],
+     [
+      "MED-00054",
+      5
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [],
+    "status": "ACTIVE",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ"
+    ],
+    "reply_contains": [
+     "आपके ऑर्डर में"
+    ]
+   }
+  },
+  {
+   "say": "ऑर्डर कन्फर्म कर दो।",
+   "expect": {
+    "cart": [
+     [
+      "MED-00024",
+      5
+     ],
+     [
+      "MED-00045",
+      5
+     ],
+     [
+      "MED-00049",
+      2
+     ],
+     [
+      "MED-00054",
+      5
+     ]
+    ],
+    "question_options": [],
+    "unresolved": [],
+    "status": "CONFIRMED",
+    "reply_not_contains": [
+     "या ऑर्डर कन्फर्म करूँ"
+    ]
+   }
+  }
+ ]
+}

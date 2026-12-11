@@ -41,9 +41,12 @@ def test_exact_call_sequence(client, catalogue, db_session):
     assert live_cart(db_session, voice) == [(AT, 5), (CH, 5), (THYRO_12_5, 5)]
     assert st["pending"] is None and st["unresolved"] == []
     assert "विकल्प" in r["assistant_text"]
-    # 4. "नहीं" to "anything else?": read-back, cart unchanged
+    # 4. A bare "नहीं" while collecting (the old "anything else, or confirm?"
+    # is no longer asked): asked once whether the order is complete; no
+    # read-back yet, cart unchanged.
     r = say(client, voice, "नहीं")
-    assert "THYRONORM" in r["assistant_text"] and "कन्फर्म" in r["assistant_text"]
+    assert "क्या ऑर्डर पूरा हो गया?" in r["assistant_text"] and "आपके ऑर्डर में" not in r["assistant_text"]
+    assert live_cart(db_session, voice) == [(AT, 5), (CH, 5), (THYRO_12_5, 5)]
     # 5./6. number + ordinal with no open choice: no phantom NOT_FOUND, no add
     for text in ("3, तीसरी वाली के 5 पत्ते जोड़ो", "तीसरी वाली दवाई है"):
         r = say(client, voice, text)

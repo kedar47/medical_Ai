@@ -38,6 +38,30 @@ class VoicePendingState(BaseModel):
     # is Whisper echoing its hint); the caller picks one by saying its name.
 
 
+class OrderRequest(BaseModel):
+    """One medicine the caller asked for, from first mention to its outcome.
+
+    ADDED: in the cart (medicine_id, quantity, unit). ASKING: the current
+    question is about it. WAITING: its question is parked. SKIPPED: its
+    question ended without an item (the caller declined or removed it).
+    UNAVAILABLE: not in the list or not understood. Nothing said is dropped
+    without one of these.
+    """
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    spoken: str
+    status: Literal["ADDED", "ASKING", "WAITING", "SKIPPED", "UNAVAILABLE"]
+    options: list[str] = Field(default_factory=list)
+    medicine_id: str | None = None
+    medicine_name: str | None = None
+    quantity: int | None = None
+    unit: str | None = None
+    # SKIPPED because the caller said so ("छोड़ दो", "नहीं"): not named again
+    # in the read-back. A question that ended any other way is named.
+    declined: bool = False
+
+
 class VoiceState(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -75,6 +99,11 @@ class VoiceState(BaseModel):
     # The order as last read back. While it is unchanged the caller has heard
     # the whole order, so a "हाँ" is about the read-back, not dictation.
     read_back_digest: str | None = None
+    # Every medicine asked for in this call and what became of it.
+    requests: list[OrderRequest] = Field(default_factory=list)
+    # "एमलोडॉप ..." one sound away from AMLODAC: asked once ("क्या आप AMLODAC
+    # बोल रहे हैं?"); the whole utterance waits here for the answer.
+    brand_check: dict | None = None
 
 
 class ParsedIntent(BaseModel):

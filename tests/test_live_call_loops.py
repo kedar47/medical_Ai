@@ -42,7 +42,7 @@ def test_the_live_call_completes(client, voice, db_session):
     # The whole list is taken first: what was added, what is not in the list,
     # then the open questions one after another.
     assert "फैक्टरजन हमारी लिस्ट में नहीं मिली" in first["assistant_text"]
-    assert "बस 3 बातें पूछनी हैं। ARACHITOL INJ चाहिए या NANO SUGAR FREE?" in first["assistant_text"]
+    assert "अब बाकी दवाइयाँ एक-एक करके पूछती हूँ। ARACHITOL INJ चाहिए या NANO SUGAR FREE?" in first["assistant_text"]
     assert "medicine ID" not in first["assistant_text"]
     assert "NANO SUGAR FREE" in say(client, voice, "हा.")["assistant_text"]
     boxed = say(client, voice, "नैनो शुगर फ्री")["assistant_text"]

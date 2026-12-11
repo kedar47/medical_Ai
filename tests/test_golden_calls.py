@@ -3,7 +3,8 @@
 Each tests/golden_calls/*.json file holds what the caller said (Sarvam's
 transcript) and, per turn, the expected state: the exact cart (medicine ID
 and quantity), the open question's offered IDs, the unresolved list and the
-session status. Only the keys present in a turn's "expect" are checked;
+session status, and optionally the request ledger ("requests": ID, status,
+medicine ID or offered IDs, quantity, unit). Only the keys present in a turn's "expect" are checked;
 "reply_contains" / "reply_not_contains" check the spoken reply.
 
 New files come from:  python -m app.scripts.replay_call --file ... --write tests/golden_calls/x.json
@@ -35,6 +36,10 @@ def test_golden_call(client, catalogue, session_factory, path):
         for key in ("cart", "question_options", "unresolved", "status"):
             if key in expect:
                 assert seen["expect"][key] == expect[key], f"{key}\n{where}"
+        if "requests" in turn:
+            # The request ledger: every medicine asked for, its status, the
+            # exact medicine ID, its own quantity and unit.
+            assert seen["requests"] == turn["requests"], f"requests\n{where}"
         for text in expect.get("reply_contains", []):
             assert text in seen["reply"], where
         for text in expect.get("reply_not_contains", []):

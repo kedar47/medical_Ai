@@ -78,6 +78,9 @@ def observe(client, session_factory, voice: dict, text: str) -> dict:
         "say": text,
         "reply": reply["assistant_text"],
         "intent": reply.get("intent"),
+        # Every medicine asked for and its status (request ledger).
+        "requests": [[r["id"], r["status"], r.get("medicine_id") or ",".join(r.get("options", [])),
+                      r.get("quantity"), r.get("unit")] for r in state.get("requests", [])],
         "expect": {
             "cart": cart,
             "question_options": options,

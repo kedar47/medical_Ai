@@ -96,9 +96,10 @@ def test_dr_ortho_forms_stay_apart_in_one_call(client, client_catalogue):
 def test_earlier_calls_in_one_list_and_exact_saved_order(client, client_catalogue, db_session):
     voice = session(client)
     r = say(client, voice, "एम्लोडेक 10 के 5 पत्ते, एटोर्वा 40 के 5 पत्ते, एपी ड्रॉप आई ड्रॉप 2 बोतल")
-    assert cart(r) == [("MED-00030", 5, "STRIP"), ("MED-00041", 5, "STRIP")]
+    # "एपी ड्रॉप आई ड्रॉप 2 बोतल" names APDROP EYE DROP exactly (MED-00064):
+    # added with its own count; DM is never offered.
+    assert cart(r) == [("MED-00030", 5, "STRIP"), ("MED-00041", 5, "STRIP"), ("MED-00064", 2, "BOTTLE")]
     assert "APDROP EYE DROPS" in r["assistant_text"] and "APDROP DM" not in r["assistant_text"]
-    r = say(client, voice, "हाँ")
     assert len(cart(r)) == 3
     r = say(client, voice, "ऑर्डर कन्फर्म करो")
     assert "आपके ऑर्डर में" in r["assistant_text"]

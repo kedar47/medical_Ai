@@ -84,7 +84,7 @@ DESCRIPTION = {r["medicine_id"]: r["description"].upper() for r in ROWS}
 def spoken_count(medicine_id):
     """Two packs, said the way callers do for that formulation."""
     d = DESCRIPTION[medicine_id]
-    if any(k in d for k in ("SYP", "SUSP", "ML", "DROP", "LOTION", "OIL")):
+    if any(k in d for k in ("SYP", "SUSP", "ML", "DROP", "LOTION", "OIL", "BOTT")):
         return "की दो बोतल"
     if any(k in d for k in ("TAB", "CAP", "'S")) and "BOX" not in d:
         return "के दो पत्ते"

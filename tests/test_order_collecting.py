@@ -133,3 +133,12 @@ def test_bare_no_while_collecting_asks_once_and_keeps_collecting(client, catalog
         ("हाँ", b, [], "CONFIRMED", [], []),
     ])
     assert db_session.query(Order).count() == 1 and saved_lines(db_session) == sorted(b)
+
+
+def test_dont_want_to_an_open_question_skips_only_that_item(client, catalogue, session_factory, db_session):
+    a = [(AMLO_AT, 5)]
+    run(client, session_factory, [
+        ("एमलडॉक एटी के 5 पत्ते", a, [], "ACTIVE", [], []),
+        ("ब्रूफेन", a, BRUFEN_ALL, "ACTIVE", [], []),
+        ("नहीं चाहिए", a, [], "ACTIVE", ["नहीं जोड़ी", "आगे बताइए।"], [READ_BACK]),
+    ])

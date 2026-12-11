@@ -32,12 +32,12 @@ def statuses(seen):
 def test_a_name_without_a_count_never_takes_the_previous_items_count(client, catalogue, session_factory):
     voice = start(client)
     seen = say(client, session_factory, voice, "ए पी ड्रॉप 5 डब्बे, आर्सीटोल नैनो शुगर फ्री।")
-    # Neither got "5 डब्बे" by guesswork: APDROP's pack is asked, ARACHITOL is asked.
-    assert seen["expect"]["cart"] == []
+    # "5 डब्बे" is APDROP's own count (an eye drop may come by the box);
+    # ARACHITOL never takes it and is asked.
+    assert seen["expect"]["cart"] == [[APDROP, 5]]
     ledger = statuses(seen)
-    assert ledger[APDROP][0] == "ASKING" and ledger[ARACHITOL_NANO][0] == "WAITING"
+    assert ledger[APDROP] == ("ADDED", 5, "BOX") and ledger[ARACHITOL_NANO][0] == "ASKING"
     assert len(seen["requests"]) == 2
-    assert "APDROP EYE DROPS 5ML बोतल में आती है" in seen["reply"]
     assert f"ARACHITOL NANO SUGAR FREE की 5" not in seen["reply"]
 
 
@@ -55,10 +55,8 @@ def test_counted_item_then_uncounted_item_asks_the_second_count(client, catalogu
 def test_apdrop_is_the_plain_eye_drop_never_dm_or_pd(client, catalogue, session_factory):
     voice = start(client)
     seen = say(client, session_factory, voice, "ए पी ड्रॉप 5 डब्बे")
-    assert seen["expect"]["question_options"] == [APDROP]
-    seen = say(client, session_factory, voice, "5")
     assert seen["expect"]["cart"] == [[APDROP, 5]]
-    assert statuses(seen)[APDROP] == ("ADDED", 5, "BOTTLE")
+    assert statuses(seen)[APDROP] == ("ADDED", 5, "BOX")
     assert APDROP_DM not in str(seen["requests"]) and APDROP_PD not in str(seen["requests"])
 
 
@@ -119,12 +117,14 @@ def test_final_audit_names_every_request_not_added(client, catalogue, session_fa
     say(client, session_factory, voice, "एम्लोडोक 10 के 3 पत्ते, ए पी ड्रॉप 5 डब्बे, फोर फ्लैम टैब 5 पत्ते")
     seen = say(client, session_factory, voice, "बस इतना ही।")
     assert READ_BACK in seen["reply"]
-    assert "APDROP" in seen["reply"].split(READ_BACK)[0] and "CORFLAM" in seen["reply"].split(READ_BACK)[0]
+    # APDROP "5 डब्बे" is added (eye drops may come by the box); CORFLAM's
+    # yes/no was never answered and is named.
+    assert "CORFLAM" in seen["reply"].split(READ_BACK)[0] and "APDROP" not in seen["reply"].split(READ_BACK)[0]
     assert {r[1] for r in seen["requests"]} <= {"ADDED", "SKIPPED", "UNAVAILABLE"}
     assert len(seen["requests"]) == 3
     seen = say(client, session_factory, voice, "Confirm.")
     assert seen["expect"]["status"] == "CONFIRMED"
-    assert sorted((l.medicine_id, l.quantity) for l in db_session.query(OrderLineItem)) == [(AMLO_10, 3)]
+    assert sorted((l.medicine_id, l.quantity) for l in db_session.query(OrderLineItem)) == [(AMLO_10, 3), (APDROP, 5)]
 
 
 def test_spoken_letters_join_only_into_an_exact_brand(client, catalogue, session_factory):

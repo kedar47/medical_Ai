@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 
 import httpx
 
@@ -33,8 +34,13 @@ _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
 _FILLER_EDGE = re.compile(r"^[\s,.।]+|[\s,.।]+$")
 
 
+_ZERO_WIDTH = re.compile("[\u200b-\u200d\u2060\ufeff]")
+
+
 def _squash(text: str) -> str:
-    return " ".join(re.sub(r"[,।]", " ", text).split())
+    # Same letters, different bytes: NFC and no zero-width marks before comparing.
+    text = unicodedata.normalize("NFC", _ZERO_WIDTH.sub("", text))
+    return " ".join(re.sub(r"[,।?!]", " ", text).split())
 
 
 def pieces_from(items, text: str) -> list[str] | None:
@@ -50,7 +56,9 @@ def pieces_from(items, text: str) -> list[str] | None:
         heard = _FILLER_EDGE.sub("", _squash(str(item.get("heard") or "") if isinstance(item, dict) else ""))
         if not heard:
             continue
-        if heard not in spoken:
+        if heard.casefold() not in spoken.casefold():
+            logger.info("voice.extractor.piece_rejected piece_len=%s", len(heard))
+            logger.debug("voice.extractor.piece_rejected piece=%r", heard)
             return None
         pieces.append(heard)
     return pieces

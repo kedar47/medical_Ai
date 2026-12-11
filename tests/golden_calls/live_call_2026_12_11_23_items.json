@@ -33,15 +33,19 @@
      [
       "MED-00034",
       5
+     ],
+     [
+      "MED-00064",
+      5
      ]
     ],
     "question_options": [
-     "MED-00064"
+     "MED-00012"
     ],
     "unresolved": [],
     "status": "ACTIVE",
     "reply_contains": [
-     "APDROP EYE DROPS 5ML बोतल में आती है"
+     "APDROP EYE DROPS 5ML की 5 डिब्बा जोड़ दी"
     ],
     "reply_not_contains": [
      "ARACHITOL NANO SUGAR FREE की 5"
@@ -99,14 +103,14 @@
     ],
     [
      "R8",
-     "ASKING",
+     "ADDED",
      "MED-00064",
-     null,
-     null
+     5,
+     "BOX"
     ],
     [
      "R9",
-     "WAITING",
+     "ASKING",
      "MED-00012",
      null,
      null
@@ -146,6 +150,10 @@
       5
      ],
      [
+      "MED-00064",
+      5
+     ],
+     [
       "MED-00070",
       5
      ],
@@ -155,7 +163,7 @@
      ]
     ],
     "question_options": [
-     "MED-00064"
+     "MED-00012"
     ],
     "unresolved": [],
     "status": "ACTIVE",
@@ -219,14 +227,14 @@
     ],
     [
      "R8",
-     "ASKING",
+     "ADDED",
      "MED-00064",
-     null,
-     null
+     5,
+     "BOX"
     ],
     [
      "R9",
-     "WAITING",
+     "ASKING",
      "MED-00012",
      null,
      null
@@ -289,6 +297,10 @@
      ],
      [
       "MED-00038",
+      5
+     ],
+     [
+      "MED-00064",
       5
      ],
      [
@@ -358,10 +370,10 @@
     ],
     [
      "R8",
-     "WAITING",
+     "ADDED",
      "MED-00064",
-     null,
-     null
+     5,
+     "BOX"
     ],
     [
      "R9",
@@ -468,6 +480,10 @@
       5
      ],
      [
+      "MED-00064",
+      5
+     ],
+     [
       "MED-00070",
       5
      ],
@@ -540,10 +556,10 @@
     ],
     [
      "R8",
-     "WAITING",
+     "ADDED",
      "MED-00064",
-     null,
-     null
+     5,
+     "BOX"
     ],
     [
      "R9",
@@ -678,6 +694,10 @@
       5
      ],
      [
+      "MED-00064",
+      5
+     ],
+     [
       "MED-00070",
       5
      ],
@@ -744,10 +764,10 @@
     ],
     [
      "R8",
-     "WAITING",
+     "ADDED",
      "MED-00064",
-     null,
-     null
+     5,
+     "BOX"
     ],
     [
      "R9",
@@ -882,6 +902,10 @@
       5
      ],
      [
+      "MED-00064",
+      5
+     ],
+     [
       "MED-00070",
       5
      ],
@@ -948,10 +972,10 @@
     ],
     [
      "R8",
-     "WAITING",
+     "ADDED",
      "MED-00064",
-     null,
-     null
+     5,
+     "BOX"
     ],
     [
      "R9",
@@ -1102,6 +1126,10 @@
       5
      ],
      [
+      "MED-00064",
+      5
+     ],
+     [
       "MED-00070",
       5
      ],
@@ -1168,10 +1196,10 @@
     ],
     [
      "R8",
-     "WAITING",
+     "ADDED",
      "MED-00064",
-     null,
-     null
+     5,
+     "BOX"
     ],
     [
      "R9",
@@ -1362,6 +1390,10 @@
       5
      ],
      [
+      "MED-00064",
+      5
+     ],
+     [
       "MED-00070",
       5
      ],
@@ -1371,7 +1403,7 @@
      ]
     ],
     "question_options": [
-     "MED-00064"
+     "MED-00012"
     ],
     "unresolved": [],
     "status": "ACTIVE"
@@ -1428,14 +1460,14 @@
     ],
     [
      "R8",
-     "ASKING",
+     "ADDED",
      "MED-00064",
-     null,
-     null
+     5,
+     "BOX"
     ],
     [
      "R9",
-     "WAITING",
+     "ASKING",
      "MED-00012",
      null,
      null
@@ -1643,6 +1675,10 @@
       5
      ],
      [
+      "MED-00064",
+      5
+     ],
+     [
       "MED-00070",
       5
      ],
@@ -1712,10 +1748,10 @@
     ],
     [
      "R8",
-     "WAITING",
+     "ADDED",
      "MED-00064",
-     null,
-     null
+     5,
+     "BOX"
     ],
     [
      "R9",
@@ -1934,6 +1970,10 @@
       5
      ],
      [
+      "MED-00064",
+      5
+     ],
+     [
       "MED-00070",
       5
      ],
@@ -2003,10 +2043,10 @@
     ],
     [
      "R8",
-     "WAITING",
+     "ADDED",
      "MED-00064",
-     null,
-     null
+     5,
+     "BOX"
     ],
     [
      "R9",
@@ -2232,6 +2272,10 @@
       5
      ],
      [
+      "MED-00064",
+      5
+     ],
+     [
       "MED-00070",
       5
      ],
@@ -2298,10 +2342,10 @@
     ],
     [
      "R8",
-     "WAITING",
+     "ADDED",
      "MED-00064",
-     null,
-     null
+     5,
+     "BOX"
     ],
     [
      "R9",
@@ -2531,6 +2575,10 @@
       5
      ],
      [
+      "MED-00064",
+      5
+     ],
+     [
       "MED-00070",
       5
      ],
@@ -2540,7 +2588,7 @@
      ]
     ],
     "question_options": [
-     "MED-00064"
+     "MED-00007"
     ],
     "unresolved": [],
     "status": "ACTIVE"
@@ -2597,10 +2645,10 @@
     ],
     [
      "R8",
-     "ASKING",
+     "ADDED",
      "MED-00064",
-     null,
-     null
+     5,
+     "BOX"
     ],
     [
      "R9",
@@ -2723,7 +2771,7 @@
     ],
     [
      "R26",
-     "WAITING",
+     "ASKING",
      "MED-00007",
      null,
      null
@@ -2830,6 +2878,10 @@
       5
      ],
      [
+      "MED-00064",
+      5
+     ],
+     [
       "MED-00070",
       5
      ],
@@ -2842,7 +2894,7 @@
     "unresolved": [],
     "status": "ACTIVE",
     "reply_contains": [
-     "ये दवाइयाँ ऑर्डर में नहीं जुड़ीं: APDROP EYE DROPS 5ML, ARACHITOL NANO SUGAR FREE, CORFLAM TAB"
+     "ये दवाइयाँ ऑर्डर में नहीं जुड़ीं: ARACHITOL NANO SUGAR FREE, CORFLAM TAB"
     ]
    },
    "requests": [
@@ -2897,10 +2949,10 @@
     ],
     [
      "R8",
-     "SKIPPED",
+     "ADDED",
      "MED-00064",
-     null,
-     null
+     5,
+     "BOX"
     ],
     [
      "R9",
@@ -3130,6 +3182,10 @@
       5
      ],
      [
+      "MED-00064",
+      5
+     ],
+     [
       "MED-00070",
       5
      ],
@@ -3194,10 +3250,10 @@
     ],
     [
      "R8",
-     "SKIPPED",
+     "ADDED",
      "MED-00064",
-     null,
-     null
+     5,
+     "BOX"
     ],
     [
      "R9",

@@ -46,7 +46,7 @@ def test_the_live_call_completes(client, voice, db_session):
     assert "medicine ID" not in first["assistant_text"]
     assert "NANO SUGAR FREE" in say(client, voice, "हा.")["assistant_text"]
     boxed = say(client, voice, "नैनो शुगर फ्री")["assistant_text"]
-    assert boxed == "ARACHITOL NANO SUGAR FREE डिब्बे में आती है, स्ट्रिप में नहीं। कितने डिब्बे चाहिए?"
+    assert boxed == "ARACHITOL NANO SUGAR FREE पत्ते में नहीं आती, डिब्बे में आती है। कितने डिब्बे चाहिए?"
     assert "BRUFEN 200MG चाहिए, 400MG या 600MG?" in say(client, voice, "पाँच डिब्बे")["assistant_text"]
     assert "CEROM 500" in say(client, voice, "400")["assistant_text"]
     added = say(client, voice, "हाँ")

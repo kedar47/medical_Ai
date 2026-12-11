@@ -360,3 +360,12 @@ def test_spoken_hundreds_become_strength_digits():
     assert convert("ढाई सौ") == "250"
     assert convert("सवा तीन सौ") == "325" and convert("पौने पांच सौ") == "475"
     assert convert("साढ़े छे") == "साढ़े छे"  # no hundreds: left for the fraction rule
+
+
+def test_sarvam_spellings_from_the_18_45_call(client, client_catalogue):
+    # Live call 2026-12-11 18:45: ATORFIT and AMLODAC as Sarvam wrote them.
+    for spoken, medicine_id in (("आट्रोफेड 10 के 5 पत्ते", "MED-00070"), ("आट्रोफेट 20 के 5 पत्ते", "MED-00071"),
+                                ("एट्रोफिट 5 के 5 पत्ते", "MED-00072"), ("एमलोडोक 5 के 5 पत्ते", "MED-00031")):
+        voice = session(client)
+        say(client, voice, "मेरा नाम टेस्ट है।")
+        assert cart(say(client, voice, spoken)) == [(medicine_id, 5, "STRIP")], spoken

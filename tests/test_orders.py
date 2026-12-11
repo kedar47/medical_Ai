@@ -115,15 +115,32 @@ def test_add_item_uses_catalogue_snapshot_and_accumulates_same_unit(
     assert item["unit"] == "STRIP"
 
 
+@pytest.fixture
+def syrup(db_session: Session) -> str:
+    """A syrup may be ordered in bottles or boxes (pack_rules); a strip tablet
+    such as BRUFEN only in strips, so unit changes are tested on this one."""
+    db_session.add(Medicine(medicine_id="MED-90001", medicine_name="CALPOL", description="250MG SYP 60ML",
+                            source_serial_number="90001", source_row=90001))
+    db_session.commit()
+    return "MED-90001"
+
+
+def test_tablet_in_boxes_is_rejected(client: TestClient, seed_catalogue: None) -> None:
+    session = create_session(client)
+    response = client.post(f"/order-sessions/{session['session_id']}/items",
+                           json={"medicine_id": "MED-00013", "quantity": 2, "unit": "BOX"})
+    assert response.status_code == 422
+
+
 def test_same_medicine_in_different_units_creates_separate_lines(
-    client: TestClient, seed_catalogue: None
+    client: TestClient, seed_catalogue: None, syrup: str
 ) -> None:
     session = create_session(client)
-    add_item(client, session["session_id"], unit="STRIP")
-    payload = add_item(client, session["session_id"], unit="BOX")
+    add_item(client, session["session_id"], medicine_id=syrup, unit="BOTTLE")
+    payload = add_item(client, session["session_id"], medicine_id=syrup, unit="BOX")
 
     assert len(payload["items"]) == 2
-    assert {item["unit"] for item in payload["items"]} == {"STRIP", "BOX"}
+    assert {item["unit"] for item in payload["items"]} == {"BOTTLE", "BOX"}
 
 
 def test_add_unknown_and_inactive_medicine_returns_404(
@@ -190,10 +207,10 @@ def test_invalid_unit_is_rejected(client: TestClient, seed_catalogue: None) -> N
 
 
 def test_update_item_quantity_and_unit(
-    client: TestClient, seed_catalogue: None
+    client: TestClient, seed_catalogue: None, syrup: str
 ) -> None:
     session = create_session(client)
-    item = add_item(client, session["session_id"])["items"][0]
+    item = add_item(client, session["session_id"], medicine_id=syrup, unit="BOTTLE")["items"][0]
 
     response = client.patch(
         f"/order-sessions/{session['session_id']}/items/{item['id']}",
@@ -207,15 +224,15 @@ def test_update_item_quantity_and_unit(
 
 
 def test_update_item_rejects_duplicate_medicine_unit(
-    client: TestClient, seed_catalogue: None
+    client: TestClient, seed_catalogue: None, syrup: str
 ) -> None:
     session = create_session(client)
-    add_item(client, session["session_id"], unit="STRIP")
-    second = add_item(client, session["session_id"], unit="BOX")["items"][1]
+    add_item(client, session["session_id"], medicine_id=syrup, unit="BOTTLE")
+    second = add_item(client, session["session_id"], medicine_id=syrup, unit="BOX")["items"][1]
 
     response = client.patch(
         f"/order-sessions/{session['session_id']}/items/{second['id']}",
-        json={"unit": "STRIP"},
+        json={"unit": "BOTTLE"},
     )
 
     assert response.status_code == 409

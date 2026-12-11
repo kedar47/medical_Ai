@@ -89,7 +89,7 @@ def test_strength_that_contradicts_a_near_name_is_not_offered(client, voice):
 def test_box_pack_is_not_counted_in_bottles(client, voice):
     say(client, voice, "मुझे आर्चिटोल की दो बोतलें भी चाहिए।")
     asked = say(client, voice, "Architol Nano Soberfree वाला चाहिए।")
-    assert asked["assistant_text"] == "ARACHITOL NANO SUGAR FREE डिब्बे में आती है, बोतल में नहीं। कितने डिब्बे चाहिए?"
+    assert asked["assistant_text"] == "ARACHITOL NANO SUGAR FREE बोतल में नहीं आती, डिब्बे में आती है। कितने डिब्बे चाहिए?"
     assert asked["order_summary"] is None
     assert cart(say(client, voice, "दो डिब्बे")) == [("MED-00012", 2, "BOX")]
 

@@ -57,13 +57,11 @@ def test_pack_that_does_not_fit_is_asked(client, client_catalogue):
 def test_numbered_option_reply_picks_it_with_the_spoken_count(client, client_catalogue):
     voice = session(client)
     # Live call 2026-12-11: "एपी ड्रॉप" is APDROP itself (MED-00064), never
-    # the DM/PD variant offered first. An eye drop is one bottle, so how many
-    # bottles "5 डब्बे" means is asked; the number answers that question.
+    # the DM/PD variant offered first. An eye drop may be ordered by the box
+    # (pack_rules), so "5 डब्बे" is added as said.
     r = say(client, voice, "एपी ड्रॉप 5 डब्बे जोड़ दो।")
-    assert "APDROP DM" not in r["assistant_text"] and "बोतल में आती है" in r["assistant_text"]
-    assert cart(r) == []
-    r = say(client, voice, "5")
-    assert cart(r) == [("MED-00064", 5, "BOTTLE")]
+    assert "APDROP DM" not in r["assistant_text"]
+    assert cart(r) == [("MED-00064", 5, "BOX")]
 
 
 def test_number_that_is_a_strength_is_not_an_option_pick():

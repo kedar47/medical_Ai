@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -19,6 +20,7 @@ from app.database.models import (
 )
 from app.repositories.medicine_repository import MedicineRepository
 from app.repositories.order_repository import OrderRepository
+from app.services.pack_rules import allowed_units
 from app.schemas.order import (
     OrderConfirmationRequest,
     OrderItemAdd,
@@ -30,6 +32,8 @@ from app.schemas.order import (
     OrderSessionRead,
     OrderSummaryRead,
 )
+
+logger = logging.getLogger(__name__)
 
 ACTIVE_STATUS = SessionStatus.ACTIVE.value
 CONFIRMED_STATUS = SessionStatus.CONFIRMED.value
@@ -126,6 +130,7 @@ class OrderService:
 
         unit = _unit_value(payload.unit)
         self._validate_quantity(payload.quantity)
+        self._validate_unit(medicine, unit)
         existing = self.repository.find_item(
             session.id, medicine.medicine_id, unit
         )
@@ -187,6 +192,8 @@ class OrderService:
         if unit not in VALID_UNITS:
             self.db.rollback()
             raise OrderError(400, "Invalid order unit.")
+        if unit != item.unit:
+            self._validate_unit(item.medicine, unit)
 
         if quantity == item.quantity and unit == item.unit:
             self.db.commit()
@@ -438,6 +445,23 @@ class OrderService:
                 400,
                 "Quantity cannot exceed "
                 f"{self.settings.max_order_item_quantity} per line item.",
+            )
+
+    def _validate_unit(self, medicine, unit: str) -> None:
+        """A strip tablet is never ordered in boxes, a bottle never in strips.
+
+        Status 422 tells the voice layer to ask the count in the right pack.
+        An unknown pack is allowed and logged so the rules can be extended.
+        """
+        allowed = allowed_units(medicine.medicine_name, medicine.description)
+        if allowed is None:
+            logger.warning("order.unit.unknown_pack medicine_id=%s unit=%s", medicine.medicine_id, unit)
+            return
+        if OrderUnit(unit) not in allowed:
+            raise OrderError(
+                422,
+                f"{medicine.medicine_name} is sold by "
+                f"{'/'.join(sorted(u.value for u in allowed))}, not {unit}.",
             )
 
     def _clear_confirmation(self, session: OrderSession) -> None:

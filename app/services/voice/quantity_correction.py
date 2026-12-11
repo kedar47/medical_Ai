@@ -49,6 +49,12 @@ UNITS = {
     "box": "BOX",
 }
 
+# One vocabulary with the rest of the voice code (intent.UNIT_ALIASES).
+from app.services.voice.intent import QUANTITY_WORDS, UNIT_ALIAS_LOOKUP  # noqa: E402
+
+NUMBER_WORDS = {**NUMBER_WORDS, **{w: n for w, n in QUANTITY_WORDS.items() if w not in {"a", "an"}}}
+UNITS = {**UNITS, **{alias: unit.value for alias, unit in UNIT_ALIAS_LOOKUP.items()}}
+
 UPDATE_MARKERS = (
     "quantity",
     "update",

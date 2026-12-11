@@ -95,7 +95,11 @@ def test_form_word_that_picks_a_variant_is_not_the_unit(client, demo_catalogue):
     assert cart(say(client, voice, "2")) == [("MED-00007", 2, "STRIP")]
     voice = session(client)
     say(client, voice, "corflam")
-    assert cart(say(client, voice, "tab wali 10 goli")) == [("MED-00007", 10, "TABLET")]
+    # A strip tablet is not sold loose: the agent says so and asks in strips.
+    asked = say(client, voice, "tab wali 10 goli")
+    assert asked["assistant_text"] == "CORFLAM TAB गोली में नहीं आती, स्ट्रिप में आती है। कितनी स्ट्रिप चाहिए?"
+    assert cart(asked) == []
+    assert cart(say(client, voice, "10")) == [("MED-00007", 10, "STRIP")]
 
 
 def test_injection_choice_and_unit(client, demo_catalogue):
@@ -472,12 +476,17 @@ def test_live_call_21_17_replayed(client, demo_catalogue):
 
 @pytest.mark.parametrize("heard", ["GUNFORM", "PANFAM", "kanfum", "conform karo"])
 def test_misheard_confirm_after_read_back_places_the_order(client, demo_catalogue, heard):
+    # HOTFIXES section 4: a word that only sounds like "confirm" asks one
+    # yes/no first; "हाँ" then places the order.
     voice = session(client)
     say(client, voice, "dolo")
     say(client, voice, "2")
     summary = say(client, voice, "confirm karo")
     assert "कन्फर्म" in summary["assistant_text"]
-    confirmed = say(client, voice, heard)
+    asked = say(client, voice, heard)
+    assert asked["assistant_text"] == "क्या ऑर्डर कन्फर्म कर दूँ? हाँ या नहीं बोलें।"
+    assert asked["order"] is None
+    confirmed = say(client, voice, "हाँ")
     assert confirmed["order"] is not None
     assert [i["medicine_id"] for i in confirmed["order"]["line_items"]] == ["MED-00025"]
 
@@ -521,11 +530,15 @@ def test_live_call_04_18_replayed(client, demo_catalogue):
         say(client, voice, text)
     assert cart(say(client, voice, "DO A STRIP")) == [("MED-00025", 2, "STRIP")]
     say(client, voice, "confirm karo")
-    assert say(client, voice, "GUNFORM")["order"] is not None
+    asked = say(client, voice, "GUNFORM")
+    assert asked["assistant_text"] == "क्या ऑर्डर कन्फर्म कर दूँ? हाँ या नहीं बोलें।" and asked["order"] is None
+    assert say(client, voice, "हाँ")["order"] is not None
 
 
 def test_live_call_21_27_replayed(client, demo_catalogue):
     voice = session(client)
     for text in ["brufan dolo 650.", "brufan dolo 650.", "PAHEL DALO", "dolo650 brufan 200", "dolo650", "DO STRIP", "CONFIRM KARU"]:
         say(client, voice, text)
-    assert say(client, voice, "PANFAM")["order"] is not None
+    asked = say(client, voice, "PANFAM")
+    assert asked["assistant_text"] == "क्या ऑर्डर कन्फर्म कर दूँ? हाँ या नहीं बोलें।" and asked["order"] is None
+    assert say(client, voice, "हाँ")["order"] is not None

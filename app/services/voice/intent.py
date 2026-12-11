@@ -1087,7 +1087,7 @@ def is_weak_confirm_only(normalized_text: str) -> bool:
     return _contains_any(normalized_text, _WEAK_CONFIRM_PHRASES) and not _contains_any(normalized_text, tuple(strong))
 
 
-def _detect_intent(normalized_text: str, has_item_signal: bool) -> VoiceIntent:
+def _detect_intent(normalized_text: str, has_item_signal: bool, real_item: bool = False) -> VoiceIntent:
     if _contains_any(normalized_text, CANCEL_PHRASES):
         return VoiceIntent.CANCEL_ORDER
     if _contains_any(normalized_text, END_PHRASES):
@@ -1103,6 +1103,10 @@ def _detect_intent(normalized_text: str, has_item_signal: bool) -> VoiceIntent:
             or _contains_any(normalized_text, UPDATE_PHRASES)
             or (has_item_signal and _contains_any(normalized_text, _STRONG_ADD_MARKERS))
         )
+    ) and not (
+        # "हाँ डोलो 650 के 2 पत्ते": a yes word next to a count or a name is
+        # dictation, never the go-ahead for the order.
+        real_item and is_weak_confirm_only(normalized_text)
     ):
         return VoiceIntent.CONFIRM_ORDER
     if _contains_any(normalized_text, HELP_PHRASES):
@@ -1135,7 +1139,9 @@ class DeterministicIntentParser:
         medicine_query = clean_medicine_query(remaining)
         medicine_id = contains_medicine_id(text)
         has_item_signal = bool(medicine_query or medicine_id or quantity or unit)
-        intent = _detect_intent(normalized, has_item_signal)
+        name_words = [t for t in (medicine_query or "").split() if t not in _CONFIRM_TALK]
+        real_item = bool(quantity or medicine_id or name_words)
+        intent = _detect_intent(normalized, has_item_signal, real_item)
 
         if intent in {VoiceIntent.UPDATE_ITEM, VoiceIntent.REMOVE_ITEM}:
             item_reference = text
@@ -1393,6 +1399,11 @@ _SKIP_FILLERS = {"इसे", "इसको", "यह", "ये", "वो", "उ
                  "okay", "this", "one", "please", "अभी", "abhi", "कर", "kar", "मैं", "हूँ", "बताता", "बताती"}
 
 
+def mentions_skip(text: str) -> bool:
+    """A skip phrase anywhere in the sentence ("..., उसे छोड़ दो, बाकी ऑर्डर रखो")."""
+    return bool(_SKIP_PATTERN.search(normalize_text(text)))
+
+
 def is_skip_request(text: str) -> bool:
     normalized = normalize_text(text)
     if not _SKIP_PATTERN.search(normalized):
@@ -1552,3 +1563,13 @@ def sounds_like_confirm(text: str) -> bool:
         _CONFIRM_LIKE.match(token) or token in _CONFIRM_FILLERS or token in {"कन्फर्म", "कंफर्म", "कनफर्म"}
         for token in tokens
     )
+
+
+# Words of a yes / confirm reply. Any other word that could be a medicine
+# name, or a count, means the sentence is not a bare go-ahead.
+_CONFIRM_TALK = frozenset(
+    token
+    for phrase in (*CONFIRM_PHRASES, *_AFFIRMATIVE_WORDS, *_AFFIRMATIVE_FILLERS, *_CONFIRM_FILLERS,
+                   *GREETING_WORDS, "सर", "sir", "भैया", "bhaiya", "please", "प्लीज", "प्लीज़", "जी", "ji")
+    for token in normalize_text(phrase).split()
+)

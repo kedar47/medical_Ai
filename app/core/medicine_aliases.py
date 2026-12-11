@@ -116,10 +116,13 @@ DEFAULT_MEDICINE_ALIASES: dict[str, str] = {
 SPOKEN_BRAND_WORDS: dict[str, str] = {
     "एम्लोडेक": "amlodac", "एमलोडेक": "amlodac", "अमलोडेक": "amlodac", "अम्लोडेक": "amlodac",
     "एम्लोडैक": "amlodac", "एमलोडैक": "amlodac", "एम्लोडाक": "amlodac",
+    "एमलोडोक": "amlodac",  # live call 2026-12-11 18:45
     "थायरोनॉर्म": "thyronorm", "थाइरोनॉर्म": "thyronorm", "थायरोनोर्म": "thyronorm",
     "थायरोनार्म": "thyronorm", "थायरो नॉर्म": "thyronorm", "थाईरोनॉर्म": "thyronorm",
     "एटोर्वा": "atorva", "अटोर्वा": "atorva", "एटोरवा": "atorva", "एटॉर्वा": "atorva",
     "एटोरफिट": "atorfit", "अटोरफिट": "atorfit", "एटॉरफिट": "atorfit", "एटोर फिट": "atorfit",
+    # Sarvam, live call 2026-12-11 18:45 and earlier calls that day.
+    "आट्रोफेड": "atorfit", "आट्रोफेट": "atorfit", "एट्रोफिट": "atorfit",
     "एपड्रॉप": "apdrop", "एपड्रोप": "apdrop", "ऐपड्रॉप": "apdrop", "एप ड्रॉप": "apdrop",
     "एपड्रॉप्स": "apdrops", "एपड्रोप्स": "apdrops",
     "एक्वाल्यूब": "aqualube", "एक्वालूब": "aqualube", "एक्वा ल्यूब": "aqualube", "अक्वालूब": "aqualube",

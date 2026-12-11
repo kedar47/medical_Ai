@@ -31,6 +31,8 @@ class VoicePendingState(BaseModel):
     # name another medicine before saying how many, it is kept and asked
     # again afterwards instead of being dropped.
     chosen: bool = False
+    # Times this parked question was asked again after another medicine.
+    resumed: int = Field(default=0, ge=0)
     # NAME_HEARD: an exact catalogue name was heard and only its variant is
     # open, so the caller may pick it by number, strength or flavour.
     match_status: Literal["CLARIFICATION_REQUIRED", "NOT_FOUND", "NAME_HEARD", "NAMES_HEARD", "STRENGTH_GUESS"] | None = None

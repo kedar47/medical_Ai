@@ -54,6 +54,7 @@ from app.services.medicine_attributes import (
     strictly_matches,
 )
 from app.services.order_service import OrderService
+from app.services.pack_rules import allowed_units
 from app.services.voice import build_intent_parser, build_stt, build_tts
 from app.services.voice.intent import (
     DO_AS_ENGLISH_WORDS,
@@ -88,6 +89,7 @@ from app.services.voice.intent import (
     has_ambiguous_quantity,
     has_ambiguous_quantity_answer,
     mentions_last_item,
+    mentions_skip,
     quantity_values,
 )
 from app.services.voice.types import (
@@ -302,6 +304,23 @@ class VoiceService:
             assistant_text=not_found_text(language),
         )
 
+    @staticmethod
+    def _skip_without_count(text: str) -> bool:
+        """"जाइलो मैन नहीं चाहिए, उसे छोड़ दो, बाकी ऑर्डर रखो": a skip with no
+        count is neither a list to split nor a new item to add."""
+        return mentions_skip(text) and not re.search(r"\d", text) and extract_quantity_unit(text)[0] is None
+
+    def _mentions_cart_item(self, voice, text: str) -> bool:
+        """A weak correction word ("कर दो", "नहीं") changes the order only when
+        the sentence names a medicine already in it, or the last / nth item.
+        "सीरोम 500 के 4 पत्ते कर दो" with no CEROM in the cart is a new item."""
+        cart = {brand_key(i.medicine.medicine_name) for i in voice.order_session.items if i.medicine is not None}
+        if not cart:
+            return False
+        said = self.matching.brands_in_utterance(text) | {
+            brand_key(c.medicine_name) for c in self.matching.suggestions_from_utterance(text)}
+        return bool(said & cart) or mentions_last_item(text) or extract_ordinal(text) is not None
+
     def _explicit_add_request(self, text: str) -> bool:
         normalized = normalize_text(text)
         return re.search(
@@ -436,9 +455,18 @@ class VoiceService:
                 )
         requests_before = len(state.requests)
         cart_before = {i.medicine_id for i in voice.order_session.items}
-        draft = self._handle_utterance(
-            voice, state, payload.text, language, parsed=parsed
-        )
+        try:
+            draft = self._handle_utterance(
+                voice, state, payload.text, language, parsed=parsed
+            )
+        except OrderError as exc:
+            if exc.status_code != 422:
+                raise
+            logger.info("voice.unit.rejected_update")
+            draft = TurnDraft(intent=VoiceIntent.UPDATE_ITEM, language=language, assistant_text=_text(
+                "यह दवा उस पैक में नहीं आती, इसलिए कुछ नहीं बदला। पैक के साथ बताइए, जैसे तीन पत्ते या दो बोतल।",
+                "That medicine does not come in that pack, so nothing was changed. "
+                "Say the pack too, for example three strips or two bottles.", language))
         draft = self._read_back_when_asked(voice, state, draft, language)
         self._track_unresolved(state, payload.text, draft, language)
         # The no-outcome check only for a turn that changed nothing at all; a
@@ -655,7 +683,7 @@ class VoiceService:
         # ब्रोफिन 200 के 5 पत्ते ऐड कर दो" had no commas. Recording 2026-12-07:
         # "...सोरबिलाइन के तीन डेक्सोरेंज सिरप दो क्रेमाफिन प्लस की तीन बोतल..."
         # also ends items with "के तीन" and "सिरप दो". Each count ends an item.
-        if is_correction_request(text) or self._CONTINUE_ORDER.search(text):
+        if is_strong_correction(text) or self._skip_without_count(text) or self._CONTINUE_ORDER.search(text):
             # "डोलो 650 की चार की जगह सात पत्ते" is one correction; "हाँ और
             # दवा चाहिए ..." is split after that phrase is taken off.
             return None
@@ -824,7 +852,8 @@ class VoiceService:
         words = normalize_text(part).split()
         return bool(words) and all(word in self._LIST_FILLER_WORDS for word in words)
     _GLUED_DO_PATTE = re.compile(r"(?<!\S)(?:दुपत्ते|दुपत्ता|दोपत्ते|dupatte|dupatta|dopatte)(?!\S)", re.IGNORECASE)
-    _UNIT_AFTER = r"\s*(?:के\s+|ke\s+)?(?:पत्ते|पत्ता|पत्ती|स्ट्रिप|strips?|patte|patta|बोतल|bottles?|गोली|goli|tablets?|डिब्बे|डिब्बा|box)(?!\w)"
+    _UNIT_AFTER = (r"\s*(?:के\s+|ke\s+)?(?:पत्ते|पत्ता|पत्ती|पट्टे|पट्टी|स्ट्रिप्स|स्ट्रिप|strips?|patte|patta|बोतलें|बोतल|"
+                   r"बॉटल|bottles?|गोलियां|गोली|goli|tablets?|डिब्बे|डिब्बा|डब्बे|डब्बा|बॉक्स|box(?:es)?)(?!\w)")
 
     _HINDI_DIGIT = {"एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5, "पाँच": 5, "छह": 6, "छे": 6, "छः": 6,
                     "छ": 6, "सात": 7, "आठ": 8, "नौ": 9}
@@ -1584,7 +1613,7 @@ class VoiceService:
             if self._order_extractor is None:
                 return None
         if (len(text.split()) < 4 or is_plain_affirmative(text) or is_plain_negative(text)
-                or sounds_like_confirm(text) or is_correction_request(text)):
+                or sounds_like_confirm(text) or is_strong_correction(text) or self._skip_without_count(text)):
             return None
         parts = self._order_extractor.extract(text)
         if not parts or len(parts) < 2:
@@ -2164,7 +2193,14 @@ class VoiceService:
             # Live calls: after "सही हो तो कन्फर्म कहें" Whisper wrote कन्फर्म as
             # "GUNFORM" / "PANFAM", the agent said "not found" and the order was
             # lost at the last step. Only right after the read-back.
-            return self._handle_confirm(voice, state, language)
+            if re.search(r"(?<!\S)(?:confirm|confirmed|कन्फर्म|कंफर्म|कनफर्म)(?!\S)", normalize_text(text)):
+                return self._handle_confirm(voice, state, language)
+            # "GUNFORM" / "PANFAM" only sound like it. The final, irreversible
+            # step is never taken on a guess: one short yes/no first.
+            logger.info("voice.confirm.sound_alike_asked")
+            return TurnDraft(intent=VoiceIntent.SHOW_SUMMARY, language=language, assistant_text=_text(
+                "क्या ऑर्डर कन्फर्म कर दूँ? हाँ या नहीं बोलें।",
+                "Shall I confirm the order? Please say yes or no.", language))
 
         if (
             state.pending is None
@@ -2192,12 +2228,19 @@ class VoiceService:
             VoiceIntent.END_CALL,
             VoiceIntent.HELP,
         }
+        if (state.pending is None and voice.status == ACTIVE and voice.order_session.items
+                and self._skip_without_count(text) and not self._mentions_cart_item(voice, text)):
+            # "ठीक है, जाइलो मैन नहीं चाहिए, उसे छोड़ दो, बाकी ऑर्डर रखो" after
+            # "not in our list": the unknown item is left out, nothing is added
+            # or guessed, and the order is read back.
+            return self._show_summary(voice, state, language)
         if (
             is_correction_request(text)
             and voice.status == ACTIVE
             # Live Exotel call 12:57: "हाँ हाँ दोनों 650 की चार की जगह सात तक"
             # right after the read-back confirmed the order unchanged.
             and (parsed.intent not in control_intents or is_strong_correction(text))
+            and (is_strong_correction(text) or self._mentions_cart_item(voice, text))
         ):
             state.guard.correction_started()
             state.summary_digest = None
@@ -2661,53 +2704,13 @@ class VoiceService:
         unit: OrderUnit | None,
         language: str,
     ) -> TurnDraft:
-        if unit in (OrderUnit.STRIP, OrderUnit.TABLET) and _LIQUID.search(candidate.description or "") \
-                and not _BOTTLE_PACK.search(candidate.description or ""):
-            # "दो पत्ते" for a syrup: Hindi callers say पत्ते for any pack. A
-            # syrup comes in bottles; the read-back says "2 बोतल".
-            unit = OrderUnit.BOTTLE
-        if unit in (OrderUnit.STRIP, OrderUnit.TABLET, OrderUnit.BOTTLE) and _BOX_PACK.search(
-            candidate.description or ""
-        ) and default_unit_for(candidate.description) is None:
-            # Live call: "ARACHITOL NANO SUGAR FREE की 2 बोतल" for a BOX pack.
-            # The catalogue cannot tell how many bottles a box is: ask in boxes.
-            state.pending = VoicePendingState(
-                kind="quantity", medicine_id=candidate.medicine_id,
-                medicine_name=candidate.medicine_name, description=candidate.description,
-                quantity=None, unit=OrderUnit.BOX,
-            )
-            name = spoken_name(candidate)
-            return TurnDraft(intent=VoiceIntent.ADD_ITEM, language=language, assistant_text=_text(
-                f"{name} डिब्बे में आती है, {UNIT_LABELS_HI.get(unit, 'पत्ते')} में नहीं। कितने डिब्बे चाहिए?",
-                f"{name} comes in boxes, not {unit.value.lower()}s. How many boxes?", language))
-        if unit in (OrderUnit.BOX, OrderUnit.STRIP, OrderUnit.TABLET) and _BOTTLE_PACK.search(candidate.description or "") \
-                and not _BOX_PACK.search(candidate.description or ""):
-            # Live calls 2026-12-11: "ए पी ड्रॉप 5 डब्बे" (an eye drop) and
-            # "थायरोनॉर्म 112 के 5 पत्ते" (THYRONORM 112 is a BOTT of 100
-            # tablets, added as strips). How many bottles is asked, never guessed.
-            state.pending = VoicePendingState(
-                kind="quantity", medicine_id=candidate.medicine_id,
-                medicine_name=candidate.medicine_name, description=candidate.description,
-                quantity=None, unit=OrderUnit.BOTTLE,
-            )
-            name = spoken_name(candidate)
-            return TurnDraft(intent=VoiceIntent.ADD_ITEM, language=language, assistant_text=_text(
-                f"{name} बोतल में आती है, {'डिब्बे' if unit == OrderUnit.BOX else UNIT_LABELS_HI.get(unit, 'पत्ते')} में नहीं। कितनी बोतल चाहिए?",
-                f"{name} comes in bottles, not {unit.value.lower()}s. How many bottles?", language))
-        forms = self._families(f"{candidate.medicine_name} {candidate.description or ''}")
-        if forms & {"balm", "oil"} and (unit in (OrderUnit.STRIP, OrderUnit.TABLET)
-                                        or ("balm" in forms and unit == OrderUnit.BOTTLE)):
-            # Live call: "DR ORTHO BALM 5 पत्ते". A balm or oil does not come in
-            # strips; the product stays and only the pack is asked.
-            state.pending = VoicePendingState(
-                kind="quantity", medicine_id=candidate.medicine_id,
-                medicine_name=candidate.medicine_name, description=candidate.description,
-                quantity=None, unit=OrderUnit.UNIT,
-            )
-            name = spoken_name(candidate)
-            return TurnDraft(intent=VoiceIntent.ADD_ITEM, language=language, assistant_text=_text(
-                f"{name} {UNIT_LABELS_HI.get(unit, 'पत्ते')} में नहीं आती। कितने पीस चाहिए?",
-                f"{name} does not come in {unit.value.lower()}s. How many pieces?", language))
+        allowed = allowed_units(candidate.medicine_name, candidate.description)
+        if unit is not None and allowed is not None and unit not in allowed:
+            # One rule for every pack (pack_rules.allowed_units): a syrup said
+            # in पत्ते, an eye drop or a tablet in डिब्बे, a balm in पत्ते. The
+            # unit is never changed silently and the caller's count is not
+            # kept: the caller is told the right pack and asked the count again.
+            return self._wrong_pack_question(candidate, unit, language, state=state)
         if quantity is not None and unit is None:
             # "दो" for a 15'S tablet pack means two strips. The reply reads the
             # unit back and the order still needs an explicit confirmation.
@@ -2749,7 +2752,11 @@ class VoiceService:
                     unit=unit,
                 ),
             )
-        except OrderError:
+        except OrderError as exc:
+            if exc.status_code == 422:
+                # The catalogue sells it in another pack ("15'S" tablets asked
+                # in boxes): ask the count in that pack. Nothing is added.
+                return self._wrong_pack_question(candidate, unit, language, state=state)
             state.pending = VoicePendingState(
                 kind="quantity",
                 medicine_id=candidate.medicine_id,
@@ -2804,6 +2811,45 @@ class VoiceService:
             ),
             order_summary=summary,
         )
+
+    # The pack a wrong unit is corrected to, when the description names none.
+    _PACK_ORDER = (OrderUnit.STRIP, OrderUnit.BOTTLE, OrderUnit.UNIT, OrderUnit.BOX, OrderUnit.TABLET)
+    _RIGHT_PACK_HI = {OrderUnit.STRIP: ("स्ट्रिप", "कितनी"), OrderUnit.BOTTLE: ("बोतल", "कितनी"),
+                      OrderUnit.BOX: ("डिब्बे", "कितने"), OrderUnit.UNIT: ("पीस", "कितने"),
+                      OrderUnit.TABLET: ("गोली", "कितनी")}
+    _SAID_PACK_HI = {OrderUnit.STRIP: "पत्ते", OrderUnit.BOX: "डिब्बे", OrderUnit.BOTTLE: "बोतल",
+                     OrderUnit.TABLET: "गोली", OrderUnit.UNIT: "पीस"}
+    _PACK_EN = {OrderUnit.STRIP: "strips", OrderUnit.BOX: "boxes", OrderUnit.BOTTLE: "bottles",
+                OrderUnit.TABLET: "tablets", OrderUnit.UNIT: "pieces"}
+
+    def _wrong_pack_question(self, candidate, said_unit: OrderUnit, language: str, *, state) -> TurnDraft:
+        """"DOLO 650 डिब्बे में नहीं आती, स्ट्रिप में आती है। कितनी स्ट्रिप चाहिए?"
+
+        Nothing is added; the count is asked again in the right pack (the
+        caller's number is not kept, it may have meant another pack).
+        """
+        allowed = allowed_units(candidate.medicine_name, candidate.description) or frozenset()
+        natural = default_unit_for(candidate.description)
+        right = natural if natural in allowed else next((u for u in self._PACK_ORDER if u in allowed), None)
+        said_unit = OrderUnit(said_unit)
+        state.pending = VoicePendingState(
+            kind="quantity", medicine_id=candidate.medicine_id,
+            medicine_name=candidate.medicine_name, description=candidate.description,
+            quantity=None, unit=right,
+        )
+        logger.info("voice.unit.wrong_pack medicine_id=%s said=%s asked=%s", candidate.medicine_id,
+                    said_unit.value, right.value if right else "-")
+        name = spoken_name(candidate)
+        said_hi, said_en = self._SAID_PACK_HI[said_unit], self._PACK_EN[said_unit]
+        if right is None:
+            return TurnDraft(intent=VoiceIntent.ADD_ITEM, language=language, assistant_text=_text(
+                f"{name} {said_hi} में नहीं आती। कितनी चाहिए?",
+                f"{name} does not come in {said_en}. How many?", language))
+        label, how_many = self._RIGHT_PACK_HI[right]
+        return TurnDraft(intent=VoiceIntent.ADD_ITEM, language=language, assistant_text=_text(
+            f"{name} {said_hi} में नहीं आती, {label} में आती है। {how_many} {label} चाहिए?",
+            f"{name} does not come in {said_en}, it comes in {self._PACK_EN[right]}. "
+            f"How many {self._PACK_EN[right]}?", language))
 
     def _mark_chosen(self, state, options: int) -> None:
         if options > 1 and state.pending is not None and state.pending.kind == "quantity":
@@ -3113,12 +3159,20 @@ class VoiceService:
     def _resume_deferred(self, state):
         if state.pending is not None or not (state.deferred or state.open):
             return None
-        if not state.deferred:
-            item, state.open = state.open[0], state.open[1:]
-            state.pending = item.model_copy(update={"retries": 0})
-            return state.pending
-        item, state.deferred = state.deferred[0], state.deferred[1:]
-        state.pending = item.model_copy(update={"retries": 0, "chosen": True})
+        # A count question comes first, then the open choices in order. A count
+        # question already asked again and passed over goes behind them.
+        # Replay of 2026-12-09 call b: DR ORTHO CAP's pack question was asked
+        # after every new item while the caller kept dictating, and
+        # THYRONORM 12.5's yes/no never got its turn.
+        queue = ([(0, d) for d in state.deferred if d.resumed == 0] + [(1, o) for o in state.open]
+                 + [(0, d) for d in state.deferred if d.resumed > 0])
+        source, item = queue[0]
+        if source == 0:
+            state.deferred = [d for d in state.deferred if d is not item]
+            state.pending = item.model_copy(update={"retries": 0, "chosen": True, "resumed": item.resumed + 1})
+        else:
+            state.open = [o for o in state.open if o is not item]
+            state.pending = item.model_copy(update={"retries": 0, "resumed": item.resumed + 1})
         return state.pending
 
     def _deferred_question(self, pending, language: str) -> str:

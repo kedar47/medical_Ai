@@ -273,10 +273,13 @@
       2
      ]
     ],
-    "question_options": [],
+    "question_options": [
+     "MED-00049",
+     "MED-00050",
+     "MED-00051"
+    ],
     "unresolved": [
-     "वी आर अर्थ बॉम्ब",
-     "kaafi so ma"
+     "वी आर अर्थ बॉम्ब"
     ],
     "status": "ACTIVE",
     "reply_not_contains": [
@@ -302,8 +305,7 @@
      "MED-00024"
     ],
     "unresolved": [
-     "वी आर अर्थ बॉम्ब",
-     "kaafi so ma"
+     "वी आर अर्थ बॉम्ब"
     ],
     "status": "ACTIVE",
     "reply_not_contains": [
@@ -330,7 +332,6 @@
     ],
     "unresolved": [
      "वी आर अर्थ बॉम्ब",
-     "kaafi so ma",
      "अभी नहीं बाद करवानी"
     ],
     "status": "ACTIVE",
@@ -357,10 +358,13 @@
       2
      ]
     ],
-    "question_options": [],
+    "question_options": [
+     "MED-00049",
+     "MED-00050",
+     "MED-00051"
+    ],
     "unresolved": [
      "वी आर अर्थ बॉम्ब",
-     "kaafi so ma",
      "अभी नहीं बाद करवानी"
     ],
     "status": "ACTIVE",
@@ -387,10 +391,13 @@
       2
      ]
     ],
-    "question_options": [],
+    "question_options": [
+     "MED-00049",
+     "MED-00050",
+     "MED-00051"
+    ],
     "unresolved": [
      "वी आर अर्थ बॉम्ब",
-     "kaafi so ma",
      "अभी नहीं बाद करवानी"
     ],
     "status": "ACTIVE",
@@ -420,7 +427,6 @@
     "question_options": [],
     "unresolved": [
      "वी आर अर्थ बॉम्ब",
-     "kaafi so ma",
      "अभी नहीं बाद करवानी",
      "cremafine सिरप दूँ"
     ],
@@ -456,7 +462,6 @@
     ],
     "unresolved": [
      "वी आर अर्थ बॉम्ब",
-     "kaafi so ma",
      "अभी नहीं बाद करवानी",
      "cremafine सिरप दूँ"
     ],
@@ -491,7 +496,6 @@
     ],
     "unresolved": [
      "वी आर अर्थ बॉम्ब",
-     "kaafi so ma",
      "अभी नहीं बाद करवानी",
      "cremafine सिरप दूँ"
     ],
@@ -522,7 +526,6 @@
     "question_options": [],
     "unresolved": [
      "वी आर अर्थ बॉम्ब",
-     "kaafi so ma",
      "अभी नहीं बाद करवानी",
      "cremafine सिरप दूँ",
      "सिनामासिन मिक्स्ड फ्रूट सिरप दूँ"
@@ -554,7 +557,6 @@
     "question_options": [],
     "unresolved": [
      "वी आर अर्थ बॉम्ब",
-     "kaafi so ma",
      "अभी नहीं बाद करवानी",
      "cremafine सिरप दूँ",
      "सिनामासिन मिक्स्ड फ्रूट सिरप दूँ",
@@ -591,7 +593,6 @@
     ],
     "unresolved": [
      "वी आर अर्थ बॉम्ब",
-     "kaafi so ma",
      "अभी नहीं बाद करवानी",
      "cremafine सिरप दूँ",
      "सिनामासिन मिक्स्ड फ्रूट सिरप दूँ",
@@ -628,7 +629,6 @@
     ],
     "unresolved": [
      "वी आर अर्थ बॉम्ब",
-     "kaafi so ma",
      "अभी नहीं बाद करवानी",
      "cremafine सिरप दूँ",
      "सिनामासिन मिक्स्ड फ्रूट सिरप दूँ",
@@ -658,10 +658,13 @@
       2
      ]
     ],
-    "question_options": [],
+    "question_options": [
+     "MED-00049",
+     "MED-00050",
+     "MED-00051"
+    ],
     "unresolved": [
      "वी आर अर्थ बॉम्ब",
-     "kaafi so ma",
      "अभी नहीं बाद करवानी",
      "cremafine सिरप दूँ",
      "सिनामासिन मिक्स्ड फ्रूट सिरप दूँ",
@@ -695,10 +698,13 @@
       5
      ]
     ],
-    "question_options": [],
+    "question_options": [
+     "MED-00049",
+     "MED-00050",
+     "MED-00051"
+    ],
     "unresolved": [
      "वी आर अर्थ बॉम्ब",
-     "kaafi so ma",
      "अभी नहीं बाद करवानी",
      "cremafine सिरप दूँ",
      "सिनामासिन मिक्स्ड फ्रूट सिरप दूँ",

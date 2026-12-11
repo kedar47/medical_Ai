@@ -166,10 +166,6 @@ def default_unit_for(description: str | None) -> OrderUnit | None:
     """Natural unit when the caller gives only a number: strips for a tablet
     pack ("15'S", "1*S"), bottles for a syrup or suspension, else ask."""
     description = description or ""
-<<<<<<< HEAD
-    if _BOTTLE_PACK.search(description):
-        return OrderUnit.BOTTLE  # "112MG BOTT 100'S": one bottle of 100 tablets
-=======
     if _TOPICAL.search(description):
         return OrderUnit.UNIT
     # Live call 2026-12-10: "112MG BOTT 100'S" is a bottle of 100, an eye
@@ -178,7 +174,6 @@ def default_unit_for(description: str | None) -> OrderUnit | None:
         return OrderUnit.BOTTLE
     if _GRAMS_ONLY.search(description):
         return OrderUnit.UNIT
->>>>>>> d183a390f8a30d4829e75e382298086b1e2c327f
     if _PACK_OF_TABLETS.search(description):
         return OrderUnit.STRIP
     if _LIQUID.search(description):
@@ -478,9 +473,9 @@ class VoiceService:
                     409,
                     "Voice session is not active (CONFIRMED).",
                 )
-<<<<<<< HEAD
         requests_before = len(state.requests)
         cart_before = {i.medicine_id for i in voice.order_session.items}
+        self._turn_text = payload.text
         try:
             draft = self._handle_utterance(
                 voice, state, payload.text, language, parsed=parsed
@@ -493,12 +488,6 @@ class VoiceService:
                 "यह दवा उस पैक में नहीं आती, इसलिए कुछ नहीं बदला। पैक के साथ बताइए, जैसे तीन पत्ते या दो बोतल।",
                 "That medicine does not come in that pack, so nothing was changed. "
                 "Say the pack too, for example three strips or two bottles.", language))
-=======
-        self._turn_text = payload.text
-        draft = self._handle_utterance(
-            voice, state, payload.text, language, parsed=parsed
-        )
->>>>>>> d183a390f8a30d4829e75e382298086b1e2c327f
         draft = self._read_back_when_asked(voice, state, draft, language)
         self._track_unresolved(state, payload.text, draft, language)
         # The no-outcome check only for a turn that changed nothing at all; a
@@ -963,13 +952,10 @@ class VoiceService:
         - "कैलपोल सिरप 250 एक बोतल": 250 is the listed strength, not a count.
         """
         text = self._GLUED_DO_PATTE.sub("दो पत्ते", text)
-<<<<<<< HEAD
-        text = self._number_before_brand(text)
-        text = self._strength_dash_count(text)
-=======
         # Live call 2026-12-10: "डोलो 650 5 पत्ते" was written "22650 5 पत्ते".
         text = re.sub(r"(?<![\d.])22\s?650(?![\d.])", "डोलो 650", text)
->>>>>>> d183a390f8a30d4829e75e382298086b1e2c327f
+        text = self._number_before_brand(text)
+        text = self._strength_dash_count(text)
         text = self._spoken_hundreds_to_digits(text)
         text = english_number_words_to_digits(text)
         tokens = text.split()
@@ -2789,7 +2775,6 @@ class VoiceService:
         unit: OrderUnit | None,
         language: str,
     ) -> TurnDraft:
-<<<<<<< HEAD
         allowed = allowed_units(candidate.medicine_name, candidate.description)
         if unit is not None and allowed is not None and unit not in allowed:
             # One rule for every pack (pack_rules.allowed_units): a syrup said
@@ -2797,49 +2782,6 @@ class VoiceService:
             # unit is never changed silently and the caller's count is not
             # kept: the caller is told the right pack and asked the count again.
             return self._wrong_pack_question(candidate, unit, language, state=state)
-=======
-        if unit in (OrderUnit.STRIP, OrderUnit.TABLET) and default_unit_for(
-            candidate.description
-        ) == OrderUnit.BOTTLE:
-            # "दो पत्ते" for a syrup: Hindi callers say पत्ते for any pack. A
-            # syrup comes in bottles; the read-back says "2 बोतल".
-            unit = OrderUnit.BOTTLE
-        if unit in (OrderUnit.STRIP, OrderUnit.TABLET, OrderUnit.BOTTLE) and _BOX_PACK.search(
-            candidate.description or ""
-        ) and default_unit_for(candidate.description) is None:
-            # Live call: "ARACHITOL NANO SUGAR FREE की 2 बोतल" for a BOX pack.
-            # The catalogue cannot tell how many bottles a box is: ask in boxes.
-            state.pending = VoicePendingState(
-                kind="quantity", medicine_id=candidate.medicine_id,
-                medicine_name=candidate.medicine_name, description=candidate.description,
-                quantity=None, unit=OrderUnit.BOX,
-            )
-            name = spoken_name(candidate)
-            return TurnDraft(intent=VoiceIntent.ADD_ITEM, language=language, assistant_text=_text(
-                f"{name} डिब्बे में आती है, {UNIT_LABELS_HI.get(unit, 'पत्ते')} में नहीं। कितने डिब्बे चाहिए?",
-                f"{name} comes in boxes, not {unit.value.lower()}s. How many boxes?", language))
-        forms = self._families(f"{candidate.medicine_name} {candidate.description or ''}")
-        if unit in (OrderUnit.STRIP, OrderUnit.TABLET) and default_unit_for(
-            candidate.description
-        ) == OrderUnit.UNIT and not forms & {"balm", "oil"}:
-            # Live call 2026-12-10: CERATOP CREAM was asked in strips and saved
-            # as "1 गोली". Like पत्ते for a syrup, a cream is counted in pieces;
-            # the question and the read-back say "यूनिट".
-            unit = OrderUnit.UNIT
-        if forms & {"balm", "oil"} and (unit in (OrderUnit.STRIP, OrderUnit.TABLET)
-                                        or ("balm" in forms and unit == OrderUnit.BOTTLE)):
-            # Live call: "DR ORTHO BALM 5 पत्ते". A balm or oil does not come in
-            # strips; the product stays and only the pack is asked.
-            state.pending = VoicePendingState(
-                kind="quantity", medicine_id=candidate.medicine_id,
-                medicine_name=candidate.medicine_name, description=candidate.description,
-                quantity=None, unit=OrderUnit.UNIT,
-            )
-            name = spoken_name(candidate)
-            return TurnDraft(intent=VoiceIntent.ADD_ITEM, language=language, assistant_text=_text(
-                f"{name} {UNIT_LABELS_HI.get(unit, 'पत्ते')} में नहीं आती। कितने पीस चाहिए?",
-                f"{name} does not come in {unit.value.lower()}s. How many pieces?", language))
->>>>>>> d183a390f8a30d4829e75e382298086b1e2c327f
         if quantity is not None and unit is None:
             # "दो" for a 15'S tablet pack means two strips. The reply reads the
             # unit back and the order still needs an explicit confirmation.
@@ -2882,21 +2824,6 @@ class VoiceService:
              and i.unit == unit.value), None)
         previous = earlier.quantity if earlier is not None else None
         try:
-<<<<<<< HEAD
-            order_session = self.orders.add_item(
-                voice.order_session.session_id,
-                OrderItemAdd(
-                    medicine_id=candidate.medicine_id,
-                    quantity=quantity,
-                    unit=unit,
-                ),
-            )
-        except OrderError as exc:
-            if exc.status_code == 422:
-                # The catalogue sells it in another pack ("15'S" tablets asked
-                # in boxes): ask the count in that pack. Nothing is added.
-                return self._wrong_pack_question(candidate, unit, language, state=state)
-=======
             if earlier is not None:
                 order_session = self.orders.update_item(
                     voice.order_session.session_id, earlier.id,
@@ -2910,8 +2837,11 @@ class VoiceService:
                         unit=unit,
                     ),
                 )
-        except OrderError:
->>>>>>> d183a390f8a30d4829e75e382298086b1e2c327f
+        except OrderError as exc:
+            if exc.status_code == 422:
+                # The catalogue sells it in another pack ("15'S" tablets asked
+                # in boxes): ask the count in that pack. Nothing is added.
+                return self._wrong_pack_question(candidate, unit, language, state=state)
             state.pending = VoicePendingState(
                 kind="quantity",
                 medicine_id=candidate.medicine_id,
@@ -3396,15 +3326,11 @@ class VoiceService:
             return self._add_picked(voice, state, question, choice, text, language)
         switched = self._names_another_medicine(
             text, {c.medicine_name for c in pending.candidates}
-<<<<<<< HEAD
         ) or self._unclear_new_name(text, pending.candidates)
-=======
-        )
         lettered = None if switched is not None else self._variant_letters_pick(text, pending.candidates)
         if lettered is not None:
             # "सी एच वाली" / "एटी वाली" after "AMLODAC में कौन सी: 10, 5, AT, CH ...".
             return self._add_picked(voice, state, pending, lettered, text, language)
->>>>>>> d183a390f8a30d4829e75e382298086b1e2c327f
         if switched is None and not self.matching.suggestions_from_utterance(text) and not (
                 self.matching.brands_in_utterance(text) - {brand_key(c.medicine_name) for c in pending.candidates}):
             # Live call 2026-12-10: "काफी 100 एम एल सिरप 5 बोतल" to "SAFI 100ML,

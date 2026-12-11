@@ -363,7 +363,6 @@ def test_spoken_hundreds_become_strength_digits():
     assert convert("साढ़े छे") == "साढ़े छे"  # no hundreds: left for the fraction rule
 
 
-<<<<<<< HEAD
 def test_sarvam_spellings_from_the_18_45_call(client, client_catalogue):
     # Live call 2026-12-11 18:45: ATORFIT and AMLODAC as Sarvam wrote them.
     for spoken, medicine_id in (("आट्रोफेड 10 के 5 पत्ते", "MED-00070"), ("आट्रोफेट 20 के 5 पत्ते", "MED-00071"),
@@ -371,7 +370,8 @@ def test_sarvam_spellings_from_the_18_45_call(client, client_catalogue):
         voice = session(client)
         say(client, voice, "मेरा नाम टेस्ट है।")
         assert cart(say(client, voice, spoken)) == [(medicine_id, 5, "STRIP")], spoken
-=======
+
+
 # ---- live call 2026-12-10 ----------------------------------------------------
 
 def test_dolo_heard_as_22650(client, client_catalogue):
@@ -406,11 +406,11 @@ def test_cream_is_counted_in_pieces_not_strips(client, client_catalogue):
     assert "स्ट्रिप" not in asked["assistant_text"]
     added = say(client, voice, "हाँ")
     assert cart(added) == [("MED-00057", 1, "UNIT")], added["assistant_text"]
-    # पत्ते for a cream: read back as pieces (यूनिट), never strips or गोली.
-    changed = say(client, voice, "सेरेटॉप क्रीम के 2 पत्ते")
-    if "हाँ या नहीं" in changed["assistant_text"]:
-        assert "2 यूनिट" in changed["assistant_text"]
-        changed = say(client, voice, "हाँ")
+    # पत्ते for a cream: the unit is never changed silently (pack_rules); the
+    # caller is told it comes in pieces and the count is asked again.
+    asked = say(client, voice, "सेरेटॉप क्रीम के 2 पत्ते")
+    assert asked["assistant_text"] == "CERATOP CREAM 100GM पत्ते में नहीं आती, पीस में आती है। कितने पीस चाहिए?"
+    changed = say(client, voice, "2")
     assert "स्ट्रिप" not in changed["assistant_text"] and "गोली" not in changed["assistant_text"]
     assert cart(changed) == [("MED-00057", 2, "UNIT")], changed["assistant_text"]
 
@@ -518,4 +518,3 @@ def test_please_repeat_keeps_a_hindi_call_in_hindi(client, client_catalogue):
     say(client, voice, "एम्लोडेक 2 पत्ते")
     r = say(client, voice, "Please repeat.")
     assert "Which" not in r["assistant_text"] and "AMLODAC" in r["assistant_text"]
->>>>>>> d183a390f8a30d4829e75e382298086b1e2c327f

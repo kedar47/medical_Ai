@@ -17,6 +17,7 @@ from app.core.enums import (
     VoiceSessionStatus,
 )
 from app.core.exceptions import OrderError, VoiceError
+from app.core.medicine_aliases import SPOKEN_BRAND_WORDS
 from app.database.models import OrderItem, OrderSession, VoiceSession, utc_now
 from app.repositories.medicine_repository import MedicineRepository
 from app.repositories.order_repository import OrderRepository
@@ -57,6 +58,7 @@ from app.services.order_service import OrderService
 from app.services.pack_rules import allowed_units
 from app.services.voice import build_intent_parser, build_stt, build_tts
 from app.services.voice.intent import (
+    without_do_verb,
     DO_AS_ENGLISH_WORDS,
     ORDINAL_WORDS,
     QUANTITY_WORDS,
@@ -489,6 +491,8 @@ class VoiceService:
                 "That medicine does not come in that pack, so nothing was changed. "
                 "Say the pack too, for example three strips or two bottles.", language))
         draft = self._read_back_when_asked(voice, state, draft, language)
+        if voice.status == ACTIVE:
+            draft = self._ask_brand_check(state, draft, language)
         self._track_unresolved(state, payload.text, draft, language)
         # The no-outcome check only for a turn that changed nothing at all; a
         # list's items were each checked as they were handled.
@@ -1280,7 +1284,17 @@ class VoiceService:
             query = " ".join(w for w in (self._parse_intent(heard, language, None).medicine_query or "").split()
                              if extract_quantity(w) is None)
             names = [query] if query else []
+        with_strengths: list[str] = []
         for name in names:
+            # Live call 2026-12-11 18:45: "जायलोमैट 900 के 2 पत्ते, जायलोमैट 450
+            # के 3 पत्ते" was read back as one "जायलोमैट". Each strength said
+            # right after the name is its own item not added.
+            values = [m.group(1) for m in re.finditer(
+                rf"(?<!\S){re.escape(name)}\s+(\d+(?:\.\d+)?)(?![\d.])", heard)
+                if int(float(m.group(1))) > self.settings.max_order_item_quantity] if name else []
+            values = list(dict.fromkeys(values))
+            with_strengths += [f"{name} {v}" for v in values] if len(values) > 1 else [name]
+        for name in with_strengths:
             # Live call 2026-12-10: "एम एल", "एमएल दें", "पहली वाली", "Hoon"
             # were read back as medicines not added. No name word: not one.
             if not self._has_name_word(name) or self._selection_only(name) is not None:
@@ -1403,6 +1417,8 @@ class VoiceService:
         *,
         parsed: ParsedIntent | None = None,
     ) -> TurnDraft:
+        if parsed is None and state.pending is not None and state.pending.kind == "quantity":
+            text = without_do_verb(text)
         heard = text
         asked_done, state.completion_asked = state.completion_asked, False
         if parsed is None:
@@ -1756,18 +1772,27 @@ class VoiceService:
 
     def _brand_check_turn(self, state, text: str, language: str):
         """Live call 2026-12-11: Sarvam wrote AMLODAC as "एमलोडॉप" five times;
-        every item was "not found". One question for the name, then the whole
-        list is taken with the caller's answer. Nothing is added without "हाँ"."""
-        if state.brand_check:
-            check, state.brand_check = state.brand_check, None
+        every item was "not found". One question for the name, asked after the
+        clear items of the list are taken; the items with the name wait for
+        the caller's answer. Nothing is added without "हाँ"."""
+        check = state.brand_check
+        if check:
+            if not check.get("open"):
+                return None  # not asked yet: asked when no other question is open
             said = check["text"]
             if is_plain_affirmative(text) or normalize_text(check["brand"]) in normalize_text(text):
+                state.brand_check = None
                 said = re.sub(rf"(?<!\S){re.escape(check['word'])}(?=$|[\s,।.?!])", check["brand"].lower(), said)
                 logger.info("voice.brand_check.confirmed brand=%s", check["brand"])
                 return self.matching.latinize(said)
             if is_plain_negative(text):
+                state.brand_check = None
                 return said
-            return f"{said}। {text}"
+            # Live call 2026-12-11 18:45: the caller went on with "सीरोम 500 के
+            # 4 पत्ते"; the AMLODAC items were lost. This turn is taken as said
+            # and the name question is asked again after it.
+            check["open"] = False
+            return text
         if state.pending is not None and self._continues_question(text):
             return None
         found = self.matching.near_brand(text)
@@ -1784,11 +1809,32 @@ class VoiceService:
                     result.status in ("EXACT_MATCH", "STRICT_MATCH")
                     or self._clear_direct_add(query, part, result.candidates[0], quantity, unit)):
                 return None  # the matcher already takes this name with its count
-        state.brand_check = {"word": word, "brand": brand, "text": text}
+        parts = [p.strip() for p in re.split(r"[,।]", text) if p.strip()]
+        held = [p for p in parts if word in p]
+        rest = [p for p in parts if word not in p]
+        state.brand_check = {"word": word, "brand": brand, "text": ", ".join(held), "open": False}
         logger.info("voice.brand_check.asked brand=%s", brand)
+        if rest and any(self._has_name_word(p) for p in rest):
+            # Live call 2026-12-11 18:45: DOLO 650 in the same list waited for
+            # the AMLODAC answer. The clear items are taken now.
+            return ", ".join(rest)
+        state.brand_check["open"] = True
         return TurnDraft(intent=VoiceIntent.ADD_ITEM, language=language, assistant_text=_text(
             f"एक बात पूछनी है: क्या आप {brand} बोल रहे हैं? हाँ या नहीं बोलें।",
             f"Just to check: do you mean {brand}? Please say yes or no.", language))
+
+    def _ask_brand_check(self, state, draft: TurnDraft, language: str) -> TurnDraft:
+        """The held name question, at the end of a turn with no other question open."""
+        check = state.brand_check
+        if not check or check.get("open") or state.pending is not None or state.queued:
+            return draft
+        check["open"] = True
+        text = draft.assistant_text.strip()
+        for tail in ("आगे बताइए।", "What else?"):
+            text = text.removesuffix(tail).strip()
+        return replace(draft, assistant_text=(text + " " + _text(
+            f"क्या आप {check['brand']} बोल रहे हैं? हाँ या नहीं बोलें।",
+            f"Do you mean {check['brand']}? Please say yes or no.", language)).strip())
 
     _ACK_WORDS = frozenset(normalize_text(w) for w in (
         "सही", "है", "हैं", "जी", "बिल्कुल", "बिलकुल", "ठीक", "एकदम", "correct", "right", "sahi", "hai", "ji",
@@ -2543,6 +2589,9 @@ class VoiceService:
             )
 
         if result.candidates:
+            # "अटोरवा कोरबा गोल्ड 20": a variant word said keeps only that
+            # variant's lines (ATORVA GOLD 20 is offered, never ATORVA 20).
+            result = result.model_copy(update={"candidates": self._keep_said_variant(result.candidates, text)})
             spoken = self._selection_attributes(text, result.candidates)
             if spoken.strengths and not mentioned:
                 # Live call: "इरोम ₹500 के पांच पत्ते" was offered CREMA ANO 20GM.
@@ -2811,9 +2860,21 @@ class VoiceService:
             state.pending = None
             label = spoken_name(candidate)
             unit_word = UNIT_LABELS_HI.get(unit, "") if language == "hi" else unit.value.lower()
+            # Live call 2026-12-09 (long_b, turn 11): the CREMAFFIN choice was
+            # open when CREMAFINE FRESH was said again; the choice is asked
+            # next, never dropped.
+            choice = next((o for o in state.open
+                           if o.kind == "candidate" and o.match_status != "STRENGTH_GUESS"), None)
+            resumed = None
+            if choice is not None:
+                # Asked now and left in the open list, as when the choice is
+                # asked again directly; the later question order stays the same.
+                resumed = state.pending = choice.model_copy(update={"retries": 0})
+            then_hi = " अब " + self._deferred_question(resumed, "hi") if resumed is not None else ""
+            then_en = " Next: " + self._deferred_question(resumed, "en") if resumed is not None else ""
             return TurnDraft(intent=VoiceIntent.ADD_ITEM, language=language, assistant_text=_text(
-                f"{label} की {quantity} {unit_word} पहले से ऑर्डर में है, दोबारा नहीं जोड़ी।",
-                f"{label}, {quantity} {unit_word}, is already in the order; not added again.", language))
+                f"{label} की {quantity} {unit_word} पहले से ऑर्डर में है, दोबारा नहीं जोड़ी।" + then_hi,
+                f"{label}, {quantity} {unit_word}, is already in the order; not added again." + then_en, language))
         # A new count for an item already in the order is added to it (owner's
         # decision 2026-12-11). Live call 2026-12-10: BRUFEN 400 x3 grew to 8
         # while the caller heard only "2 जोड़ दी", so the reply now says the
@@ -3317,6 +3378,11 @@ class VoiceService:
             self._keep_open(state, pending, language)
             state.pending = question
             return self._add_picked(voice, state, question, choice, text, language)
+        by_variant = self._said_variant_pick(text, pending.candidates)
+        if by_variant is not None:
+            # Live call 2026-12-11 18:45: "कोरबा गोल्ड 20 के 5 पत्ते" to the
+            # ATORVA list is ATORVA GOLD 20, never ATORVA 20.
+            return self._add_picked(voice, state, pending, by_variant, text, language)
         switched = self._names_another_medicine(
             text, {c.medicine_name for c in pending.candidates}
         ) or self._unclear_new_name(text, pending.candidates)
@@ -5122,6 +5188,50 @@ class VoiceService:
         "एस": "s", "टी": "t", "यू": "u", "वी": "v", "एक्स": "x", "जेड": "z",
         "एटी": "at", "सीएच": "ch", "सीवी": "cv", "डीएम": "dm", "पीडी": "pd", "केटी": "kt", "एलपी": "lp",
     }
+
+    _VARIANT_WORDS = ("gold", "ultra", "footcare", "liquigel", "max", "plus", "forte")
+
+    def _said_variants(self, text: str) -> set[str]:
+        words = set(normalize_text(text).split())
+        said = {w for w in self._VARIANT_WORDS if w in words}
+        said |= {latin for spoken, latin in SPOKEN_BRAND_WORDS.items()
+                 if latin in self._VARIANT_WORDS and re.search(rf"(?<!\S){re.escape(spoken)}(?!\S)", text)}
+        return said
+
+    def _keep_said_variant(self, candidates, text: str):
+        """Only the lines of the brand that carry every variant word the
+        caller said (GOLD, ULTRA, MAX...). Lines of the same brand missing
+        from the list are brought in, so ATORVA 20 heard as a guess becomes
+        ATORVA GOLD 20 when "गोल्ड" was said. No variant word: unchanged."""
+        said = self._said_variants(text)
+        if not candidates or not said:
+            return candidates
+        heads = {normalize_text(c.medicine_name).split()[0] for c in candidates if normalize_text(c.medicine_name)}
+        pool = {c.medicine_id: c for c in candidates}
+        for m in self.medicine_repository.list_all_active():
+            words = normalize_text(m.medicine_name).split()
+            if words and words[0] in heads and m.medicine_id not in pool:
+                pool[m.medicine_id] = MedicineMatchCandidate(
+                    medicine_id=m.medicine_id, medicine_name=m.medicine_name,
+                    description=m.description, match_type="FUZZY_SUGGESTION")
+        kept = [c for c in pool.values() if said <= set(normalize_text(c.medicine_name).split())]
+        return kept or candidates
+
+    def _said_variant_pick(self, text: str, candidates) -> MedicineMatchCandidate | None:
+        """The one open choice that has the variant word said and fits the
+        strength said ("गोल्ड 20" among ATORVA and ATORVA GOLD lines)."""
+        said = self._said_variants(text)
+        if not said or len(candidates) < 2:
+            return None
+        kept = [c for c in candidates if said <= set(normalize_text(c.medicine_name).split())]
+        if not kept or len(kept) == len(candidates):
+            return None
+        if len(kept) > 1:
+            spoken = self._selection_attributes(text, kept)
+            if not spoken.strengths:
+                return None
+            kept = [c for c in kept if strictly_matches(c, spoken)]
+        return kept[0] if len(kept) == 1 else None
 
     def _variant_letters_pick(self, text: str, candidates) -> MedicineMatchCandidate | None:
         """A variant named by its letters, from the whole brand family. Only an

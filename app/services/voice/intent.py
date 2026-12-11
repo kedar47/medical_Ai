@@ -770,6 +770,34 @@ _NUMBER_THEN_A = re.compile(
 )
 
 
+# "5 डिब्बे दे दो", "पांच कर दो", "ऐड कर दो": this दो is the verb "give / do",
+# not the number 2. Only at the end of a phrase.
+_DO_AS_VERB = re.compile(
+    r"(?<!\w)(दे|कर|करके|जोड़|जोड|डाल|भेज|de|kar)\s+(?:दो|do)(?=\s*(?:[।,.!?]|$))",
+    re.IGNORECASE,
+)
+
+
+def without_do_verb(text: str) -> str:
+    """Used only for the answer to a count question (live call 2026-12-11
+    18:45: "5 बोतल ऐड कर दो", "पांच कर दो"). In a new request the दो is left
+    alone: a misheard name with an unclear count is still asked as a yes/no."""
+    def phrase(part: str) -> str:
+        words = normalize_text(part).split()
+        if any(w in _NOT_A_COUNT_PHRASE for w in words):
+            return part  # "ऑर्डर कन्फर्म कर दो" stays a confirmation
+        if not any(w.isdigit() or w in QUANTITY_WORDS for w in words if w not in {"दो", "do"}):
+            return part
+        return _DO_AS_VERB.sub(lambda match: match.group(1), part)
+
+    return "".join(phrase(p) for p in re.split(r"(?<=[।,.!?])", text))
+
+
+_NOT_A_COUNT_PHRASE = frozenset({
+    "ऑर्डर", "आर्डर", "order", "कन्फर्म", "confirm", "कैंसल", "cancel", "हटा", "remove", "बंद",
+})
+
+
 def normalize_spoken_quantities(text: str) -> str:
     text = _NUMBER_HYPHEN.sub(" ", text)
     text = _NUMBER_THEN_A.sub(lambda match: match.group(1) + " ", text)

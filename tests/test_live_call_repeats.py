@@ -132,7 +132,9 @@ def test_amlodac_at_letters_are_not_read_as_eighty(client, client_catalogue):
     voice = session(client)
     r = say(client, voice, "एमलोडेक्स एटी के 5 पत्ते")
     assert "AMLODAC AT" in r["assistant_text"] and "साफ़ सुनाई नहीं" not in r["assistant_text"]
-    assert cart(r) == []  # not sure enough to add without a choice
+    # Client call 2026-12-10: the brand and its letters name one line, so it is
+    # added (and read back before confirming) instead of a question loop.
+    assert cart(r) == [("MED-00032", 5, "STRIP")]
 
 
 def test_anafortan_syrup_keeps_its_form(client, client_catalogue):

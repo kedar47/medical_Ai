@@ -104,6 +104,11 @@ ENGLISH_REQUEST_WORDS = {
     "add", "need", "want", "please", "give", "remove", "delete", "change",
     "update", "help", "show",
 }
+# Phone phrases a Hindi caller says in English; they never change the language.
+_ENGLISH_CALL_PHRASES = {
+    "please", "repeat", "again", "sorry", "hello", "hi", "pardon", "what", "say", "can", "you",
+    "come", "ok", "okay", "yes", "no", "one", "more", "time", "once", "speak", "slowly", "sir",
+}
 ENGLISH_SMALL_WORDS = {
     "i", "me", "my", "the", "of", "to", "is", "it", "can", "would", "like",
     "make", "quantity", "last", "item", "what", "how",
@@ -459,7 +464,9 @@ UNIT_ALIASES: dict[OrderUnit, tuple[str, ...]] = {
         "डब्बों",
         "बॉक्स",
     ),
-    OrderUnit.UNIT: ("units", "unit", "यूनिट", "पीस", "piece", "pieces", "नग"),
+    # Live call 2026-12-10: "सेरेटॉप क्रीम की एक ट्यूब" (a cream is a tube).
+    OrderUnit.UNIT: ("units", "unit", "यूनिट", "पीस", "piece", "pieces", "नग",
+                     "tube", "tubes", "ट्यूब", "ट्यूबें"),
 }
 
 UNIT_ALIAS_LOOKUP = {
@@ -686,6 +693,13 @@ def detect_language(text: str, default: str = "hi") -> str:
     if not any(character.isalpha() for character in text):
         return default
     if default == "hi":
+        # Live call 2026-12-10: a Hindi caller's "Please repeat." turned the
+        # rest of the call to English. A Hindi call stays Hindi unless the
+        # caller asks for English or speaks a whole English sentence.
+        if "english" in tokens:
+            return "en"
+        if tokens <= _ENGLISH_CALL_PHRASES:
+            return "hi"
         if tokens & ENGLISH_REQUEST_WORDS or len(tokens & ENGLISH_SMALL_WORDS) >= 2:
             return "en"
         return "hi"

@@ -99,6 +99,9 @@ DEFAULT_MEDICINE_ALIASES: dict[str, str] = {
     "दफालेग": "DUPHALAC", "डफालेक": "DUPHALAC", "duphalic": "DUPHALAC", "dufalic": "DUPHALAC",
     "डुफलक": "DUPHALAC",
     "दोलू": "DOLO 650",
+    # Live call 2026-12-10: "Safi 100 ml" was written "Shasi 100 ml". Not "shashi",
+    # a common first name.
+    "shasi": "SAFI",
     # Client test call 2026-12-08 (Sarvam spellings, tests/test_live_call_2026_12_08.py).
     "एलेग्र्रा": "ALLEGRA-M", "एलेग्र्रा एम": "ALLEGRA-M",
     "आर्सीटॉल": "ARACHITOL", "आर्सिटॉल": "ARACHITOL", "आर्चीटोल": "ARACHITOL",
@@ -107,6 +110,68 @@ DEFAULT_MEDICINE_ALIASES: dict[str, str] = {
     "ब्रोफेन": "BRUFEN",
     "सिट्रिजन": "CETIRIZINE", "सेट्रीजिन": "CETIRIZINE", "सिट्रीजिन": "CETIRIZINE",
 }
+
+
+# Client calls 2026-12-10: the newer catalogue lines said in Hindi script, often
+# with their variant letters spelt out ("एम्लोडेक सी एच", "ए पी ड्रॉप डी एम").
+# Each spelling names one catalogue line by its letters; a bare brand ("ए पी
+# ड्रॉप", "एम्लोडेक") or a brand with a number is left to the matcher, which
+# asks. The caller still hears the read-back and must confirm the order.
+# Brand + variant letters only ever match as the whole phrase. They are kept
+# out of fuzzy scoring: "एमलोडेक्स सी एच" must not make a plain "एमलोडेक्स 10"
+# look like AMLODAC-CH as well.
+EXACT_ONLY_ALIASES: set[str] = set()
+
+
+def _spoken_variants(heads: tuple[str, ...], tails: dict[str, str]) -> dict[str, str]:
+    found = {f"{head} {tail}".strip(): target for head in heads for tail, target in tails.items()}
+    EXACT_ONLY_ALIASES.update(found)
+    return found
+
+
+_AMLODAC = ("एम्लोडेक", "एमलोडेक", "एम्लोडेक्स", "एमलोडेक्स", "एम्लोडिक", "एमलोडिक", "अमलोडेक",
+            "एम्लोडैक", "एमलोडैक", "एम्लोडाक", "amlodac", "amlodec", "amlodex")
+_ATORFIT = ("एटोरफिट", "एटॉरफिट", "अटोरफिट", "एटोर्फिट", "एट्रोफिट", "एटरफिट", "atorfit", "atrofit", "atorfeet")
+_APDROP = ("ए पी ड्रॉप", "ए पी ड्रॉप्स", "एपी ड्रॉप", "एपी ड्रॉप्स", "एपीड्रॉप", "ए पी ड्रोप", "एपी ड्रोप",
+           "ap drop", "ap drops", "apdrop", "apdrops")
+
+DEFAULT_MEDICINE_ALIASES.update(_spoken_variants(_AMLODAC, {
+    "सी एच": "AMLODAC-CH", "सीएच": "AMLODAC-CH", "पी एच": "AMLODAC-CH", "ch": "AMLODAC-CH", "c h": "AMLODAC-CH",
+    "एटी": "AMLODAC-AT", "ए टी": "AMLODAC-AT", "at": "AMLODAC-AT", "a t": "AMLODAC-AT",
+    "डी": "AMLODAC-D", "d": "AMLODAC-D",
+    "एम 50": "AMLODAC-M 50", "एम50": "AMLODAC-M 50", "m 50": "AMLODAC-M 50", "m50": "AMLODAC-M 50",
+}))
+DEFAULT_MEDICINE_ALIASES.update(_spoken_variants(_ATORFIT, {
+    "सी वी 20": "ATORFIT CV 20/75", "सीवी 20": "ATORFIT CV 20/75", "सी 20": "ATORFIT CV 20/75",
+    "cv 20": "ATORFIT CV 20/75", "cb 20": "ATORFIT CV 20/75", "सी वी 20 75": "ATORFIT CV 20/75",
+    "सीवी 20 75": "ATORFIT CV 20/75", "cv 20 75": "ATORFIT CV 20/75",
+    "सी वी 10": "ATORFIT CV 10/75", "सीवी 10": "ATORFIT CV 10/75", "cv 10": "ATORFIT CV 10/75",
+    "सी वी गोल्ड": "ATORFIT CV GOLD 10", "सीवी गोल्ड": "ATORFIT CV GOLD 10", "cv gold": "ATORFIT CV GOLD 10",
+}))
+DEFAULT_MEDICINE_ALIASES.update(_spoken_variants(_APDROP, {
+    "डी एम": "APDROP DM", "डीएम": "APDROP DM", "dm": "APDROP DM", "d m": "APDROP DM",
+    "पी डी": "APDROP PD", "पीडी": "APDROP PD", "pd": "APDROP PD",
+    "के टी": "APDROPS KT", "केटी": "APDROPS KT", "kt": "APDROPS KT",
+    "एल पी": "APDROPS LP", "एलपी": "APDROPS LP", "lp": "APDROPS LP",
+}))
+DEFAULT_MEDICINE_ALIASES.update({
+    # Not "सफी": also a first name ("मेरा नाम सफी है").
+    "साफी": "SAFI", "साफ़ी": "SAFI", "safi": "SAFI", "saafi": "SAFI",
+    "सेराटॉप": "CERATOP", "सेराटोप": "CERATOP", "सिराटॉप": "CERATOP", "सेरा टॉप": "CERATOP",
+    "सेराटॉप फुटकेयर": "CERATOP FOOTCARE", "सेराटॉप फुट केयर": "CERATOP FOOTCARE",
+    "सेराटॉप अल्ट्रा": "CERATOP ULTRA", "सेराटोप अल्ट्रा": "CERATOP ULTRA",
+    "क्लियरज मैक्स": "CLEARZ MAX", "क्लियर्ज मैक्स": "CLEARZ MAX", "क्लीयरज मैक्स": "CLEARZ MAX",
+    "क्लियर्स मैक्स": "CLEARZ MAX", "क्लियरज़ मैक्स": "CLEARZ MAX", "क्लीर्ज मैक्स": "CLEARZ MAX",
+    "clearz max": "CLEARZ MAX", "clears max": "CLEARZ MAX", "clear z max": "CLEARZ MAX",
+    "डिस्पिरिन": "DISPRIN", "डिस्प्रीन": "DISPRIN", "डिस्पेरिन": "DISPRIN",
+    "पैरासेट": "PARACET", "पेरासेट": "PARACET", "पैरा सेट": "PARACET", "पेरा सेट": "PARACET",
+    "एक्वाल्यू": "AQUALUBE", "एक्वालूब": "AQUALUBE", "एक्वाल्यूब": "AQUALUBE", "एक्वा ल्यूब": "AQUALUBE",
+    "अक्वाल्यू": "AQUALUBE", "एक्वालू": "AQUALUBE", "aqualube": "AQUALUBE", "aqualu": "AQUALUBE",
+    "एक्वाल्यू लिक्विजेल": "AQUALUBE LIQUIGEL", "एक्वालूब लिक्विजेल": "AQUALUBE LIQUIGEL",
+    "क्रीमाफिन फ्रेश": "CREMAFINE", "क्रेमाफिन फ्रेश": "CREMAFINE", "क्रिमाफिन फ्रेश": "CREMAFINE",
+    "क्रीमापिन फ्रेश": "CREMAFINE", "क्रीमाफाइन फ्रेश": "CREMAFINE", "cremafine fresh": "CREMAFINE",
+    "एनाफार्टन": "ANAFORTAN", "एनाफोर्टन": "ANAFORTAN",
+})
 
 
 # Devanagari spellings Sarvam returns for catalogue brand words (Hindi speech

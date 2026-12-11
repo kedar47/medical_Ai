@@ -3,6 +3,7 @@
 Texts are written the way Sarvam speech-to-text returns them: Hindi speech in
 Devanagari, English speech in English letters.
 """
+import re
 from pathlib import Path
 
 import pytest
@@ -362,6 +363,7 @@ def test_spoken_hundreds_become_strength_digits():
     assert convert("साढ़े छे") == "साढ़े छे"  # no hundreds: left for the fraction rule
 
 
+<<<<<<< HEAD
 def test_sarvam_spellings_from_the_18_45_call(client, client_catalogue):
     # Live call 2026-12-11 18:45: ATORFIT and AMLODAC as Sarvam wrote them.
     for spoken, medicine_id in (("आट्रोफेड 10 के 5 पत्ते", "MED-00070"), ("आट्रोफेट 20 के 5 पत्ते", "MED-00071"),
@@ -369,3 +371,151 @@ def test_sarvam_spellings_from_the_18_45_call(client, client_catalogue):
         voice = session(client)
         say(client, voice, "मेरा नाम टेस्ट है।")
         assert cart(say(client, voice, spoken)) == [(medicine_id, 5, "STRIP")], spoken
+=======
+# ---- live call 2026-12-10 ----------------------------------------------------
+
+def test_dolo_heard_as_22650(client, client_catalogue):
+    added = say(client, session(client), "22650 5 पत्ते")
+    assert cart(added) == [("MED-00025", 5, "STRIP")]
+
+
+def test_count_for_item_already_in_order_replaces_and_other_question_is_kept(client, client_catalogue):
+    """Live call 2026-12-10: BRUFEN 400 x3 grew to 8 strips through later
+    answers while the caller heard "2 जोड़ दी", and "400" said while CORFLAM's
+    bottles were asked dropped CORFLAM."""
+    voice = session(client)
+    say(client, voice, "मेरा नाम टेस्ट है")
+    say(client, voice, "ब्रूफेन 200 के 5 पत्ते, ब्रूफेन 400 के 3 पत्ते")
+    asked = say(client, voice, "कोरफ्लैम सस्पेंशन 60 ml")
+    assert "CORFLAM" in asked["assistant_text"] and "बोतल" in asked["assistant_text"]
+    say(client, voice, "400")
+    changed = say(client, voice, "2")
+    assert "पहले 3 स्ट्रिप थी, अब 2 स्ट्रिप कर दी" in changed["assistant_text"]
+    assert "CORFLAM" in changed["assistant_text"]
+    assert ("MED-00014", 2, "STRIP") in cart(changed)
+    done = say(client, voice, "2")
+    assert sorted(cart(done)) == [("MED-00006", 2, "BOTTLE"), ("MED-00013", 5, "STRIP"), ("MED-00014", 2, "STRIP")]
+
+
+def test_cream_is_counted_in_pieces_not_strips(client, client_catalogue):
+    """Live call 2026-12-10: CERATOP CREAM was asked "1 स्ट्रिप?" and saved as "1 गोली"."""
+    voice = session(client)
+    say(client, voice, "मेरा नाम टेस्ट है")
+    asked = say(client, voice, "सेरेटॉप क्रीम की एक ट्यूब")
+    assert "CERATOP CREAM 100GM की 1 यूनिट" in asked["assistant_text"]
+    assert "स्ट्रिप" not in asked["assistant_text"]
+    added = say(client, voice, "हाँ")
+    assert cart(added) == [("MED-00057", 1, "UNIT")], added["assistant_text"]
+    # पत्ते for a cream: read back as pieces (यूनिट), never strips or गोली.
+    changed = say(client, voice, "सेरेटॉप क्रीम के 2 पत्ते")
+    if "हाँ या नहीं" in changed["assistant_text"]:
+        assert "2 यूनिट" in changed["assistant_text"]
+        changed = say(client, voice, "हाँ")
+    assert "स्ट्रिप" not in changed["assistant_text"] and "गोली" not in changed["assistant_text"]
+    assert cart(changed) == [("MED-00057", 2, "UNIT")], changed["assistant_text"]
+
+
+def test_safi_heard_as_shasi(client, client_catalogue):
+    voice = session(client)
+    say(client, voice, "मेरा नाम टेस्ट है")
+    added = say(client, voice, "Shasi 100 ml ki 2 bottle")
+    assert cart(added) == [("MED-00049", 2, "BOTTLE")], added["assistant_text"]
+
+
+# Client calls 2026-12-10: three spoken lists, none of which became an order.
+# The list is cut at the commas here (the live call uses the Sarvam extractor).
+class _CommaSplit:
+    def extract(self, text):
+        parts = [p.strip(" .।") for p in re.split(r"[,।]", text)]
+        return [p for p in parts if p] if len(parts) > 1 else None
+
+
+def _split_lists(monkeypatch):
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "voice_order_extractor", "sarvam")
+    monkeypatch.setattr("app.services.voice_service.build_order_extractor", lambda _s: _CommaSplit())
+
+
+def test_call_2026_12_10_list_with_counts_said_without_units(client, client_catalogue, monkeypatch):
+    _split_lists(monkeypatch)
+    voice = session(client)
+    r = say(client, voice, "एम्लोडेक सी एच के 6 पत्ते, ए.पी. ड्रॉप डी एम वाले 2, एटोरफिट सी वी 20 के 2, "
+                           "सेराटॉप लोशन 2, क्लियरज मैक्स 2, क्रीमाफिन फ्रेश 2, डिस्पिरिन 2, पैरासेट 2, साफी 100 एम एल 2।")
+    assert sorted(cart(r)) == sorted([
+        ("MED-00033", 6, "STRIP"), ("MED-00063", 2, "BOTTLE"), ("MED-00074", 2, "STRIP"),
+        ("MED-00059", 2, "UNIT"), ("MED-00062", 2, "UNIT"), ("MED-00024", 2, "STRIP"),
+        ("MED-00027", 2, "STRIP"), ("MED-00002", 2, "STRIP"), ("MED-00049", 2, "BOTTLE"),
+    ]), r["assistant_text"]
+    assert "नहीं मिली" not in r["assistant_text"]
+
+
+def test_call_2026_12_10_every_amlodac_line_by_its_letters(client, client_catalogue, monkeypatch):
+    _split_lists(monkeypatch)
+    voice = session(client)
+    r = say(client, voice, "एमलोडेक्स 10 के 10 पत्ते, एमलोडेक्स 5 के 5 पत्ते, एमलोडेक्स एटी के 5 पत्ते, "
+                           "एमलोडेक्स सी एच के 5 पत्ते, एमलोडेक्स डी के 5 पत्ते, एमलोडेक्स एम 50 के 5 पत्ते, "
+                           "एनाफार्टन सिरप 30 एम एल की 4 बोतल, एनाफार्टन टैबलेट 5 पत्ते।")
+    assert sorted(cart(r)) == sorted([
+        ("MED-00030", 10, "STRIP"), ("MED-00031", 5, "STRIP"), ("MED-00032", 5, "STRIP"),
+        ("MED-00033", 5, "STRIP"), ("MED-00034", 5, "STRIP"), ("MED-00035", 5, "STRIP"),
+        ("MED-00009", 4, "BOTTLE"), ("MED-00010", 5, "STRIP"),
+    ]), r["assistant_text"]
+
+
+def test_call_2026_12_10_first_list(client, client_catalogue, monkeypatch):
+    _split_lists(monkeypatch)
+    voice = session(client)
+    r = say(client, voice, "एम्लोडिक टेन के 2 पत्ते, एनाफोर्टन टेबलेट के 2 पत्ते, एटोर्वा 5 के 3 पत्ते, "
+                           "एटोरफिट सीवी 20 के 2 पत्ते, क्रीमाफिन मिंट 2 बोतल, डिस्प्रिन के 3 पत्ते, "
+                           "से साफी 100 एम एल की 2, थायरोलार्म 112 नंबर की 2।")
+    assert ("MED-00074", 2, "STRIP") in cart(r)  # CV 20/75, never ATORFIT 20 x 20 strips
+    assert ("MED-00049", 2, "BOTTLE") in cart(r) and len(cart(r)) == 7
+    # A misheard name is offered, never added unasked; a 100-tablet bottle is a bottle.
+    assert "THYRONORM BOTT 112MG की 2 बोतल चाहिए" in r["assistant_text"]
+    r = say(client, voice, "हाँ")
+    assert ("MED-00053", 2, "BOTTLE") in cart(r) and len(cart(r)) == 8
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("डिस्पिरिन 2", ("MED-00027", 2, "STRIP")),
+    ("पैरासेट 2", ("MED-00002", 2, "STRIP")),
+    ("साफी 100 एम एल की 2", ("MED-00049", 2, "BOTTLE")),
+    ("सेराटॉप लोशन 2", ("MED-00059", 2, "UNIT")),
+    ("क्लियरज मैक्स 2", ("MED-00062", 2, "UNIT")),
+    ("एक्वाल्यू ड्रॉप 10 एम एल की 5 डब्बे", ("MED-00068", 5, "BOX")),
+])
+def test_count_without_unit_is_the_count_not_a_strength(client, client_catalogue, text, expected):
+    r = say(client, session(client), text)
+    assert cart(r) == [expected], r["assistant_text"]
+
+
+def test_number_that_is_a_strength_is_still_a_strength(client, client_catalogue):
+    r = say(client, session(client), "एटोरफिट 20")
+    assert "ATORFIT 20" in r["assistant_text"] and "20 स्ट्रिप" not in r["assistant_text"] and cart(r) == []
+
+
+@pytest.mark.parametrize("reply,expected", [
+    ("सी एच वाली", "MED-00033"), ("पी एच वाली", "MED-00033"), ("एटी वाली", "MED-00032"),
+    ("एम 50 वाली", "MED-00035"), ("तीसरी वाली", "MED-00032"),
+])
+def test_brand_question_lists_every_line_and_takes_letters(client, client_catalogue, reply, expected):
+    voice = session(client)
+    r = say(client, voice, "एम्लोडेक 2 पत्ते")
+    assert all(f"AMLODAC {v}" in r["assistant_text"] for v in ("10", "5", "AT", "CH", "D", "M 50"))
+    r = say(client, voice, reply)
+    assert cart(r) == [(expected, 2, "STRIP")], r["assistant_text"]
+
+
+def test_new_medicine_during_a_question_is_added_and_question_kept(client, client_catalogue):
+    voice = session(client)
+    say(client, voice, "एम्लोडेक 2 पत्ते")
+    r = say(client, voice, "एक्वाल्यू ड्रॉप 10 एम एल की 5 डब्बे")
+    assert cart(r) == [("MED-00068", 5, "BOX")] and "AMLODAC" in r["assistant_text"]
+
+
+def test_please_repeat_keeps_a_hindi_call_in_hindi(client, client_catalogue):
+    voice = session(client)
+    say(client, voice, "एम्लोडेक 2 पत्ते")
+    r = say(client, voice, "Please repeat.")
+    assert "Which" not in r["assistant_text"] and "AMLODAC" in r["assistant_text"]
+>>>>>>> d183a390f8a30d4829e75e382298086b1e2c327f

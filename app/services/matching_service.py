@@ -332,7 +332,9 @@ class MedicineMatchingService:
             return next(iter(found)) if len(skeleton) >= 4 and len(found) == 1 else token
 
         out = re.sub(r"(?<!\S)[\u0900-\u097F]+(?=$|[\s,।.?!])", brand_for, out)
+        out = self._brands_in_context(out, keys)
         out = self._join_spoken_runs(out, keys, skeletons)
+        out = self._strength_words_after_brand(out, keys)
         # "100 एमएल" / "100 एम एल" / "100 एम.एल." is 100 ml (SAFI 100ML).
         out = re.sub(r"(\d)\s*(?:एम\.?\s*एल\.?|एमएल)(?=$|[\s,।?!])", r"\1 ml", out)
         out = re.sub(r"(\d)\s*(?:एम\.?\s*जी\.?|एमजी)(?=$|[\s,।?!])", r"\1 mg", out)
@@ -352,6 +354,75 @@ class MedicineMatchingService:
             pattern = rf"(?<!\S){re.escape(base)}[\s-]*" + r"[\s-]*".join(parts) + self._END
             out = re.sub(pattern, key, out, flags=re.IGNORECASE)
         return out
+
+    # Strength said as a word right after a brand: "atorva बीस के 5 पत्ते".
+    _STRENGTH_WORDS = {
+        "पांच": "5", "पाँच": "5", "दस": "10", "बीस": "20", "पच्चीस": "25", "चालीस": "40",
+        "पचास": "50", "पचहत्तर": "75", "सौ": "100",
+    }
+
+    def _brands_in_context(self, text: str, keys: set[str]) -> str:
+        """Live call 2026-12-12 (call 72): "अट्रोवा बीस", "अट्रोवा गोल्ड बीस".
+        A Devanagari word with exactly one listed brand's sound skeleton (any
+        length, so short brands like ATORVA count) is that brand when the
+        words right after it name one of the brand's own products: its
+        strength ("10", "बीस"), its letters ("एटी", "सी एच") or its variant
+        ("गोल्ड"). A word only one sound off is left as heard: the brand
+        question decides it."""
+        active = self.repository.list_all_active()
+        brand_words = {k.split()[0] for k in keys if k and k.split()[0].isascii() and k.split()[0].isalpha()}
+        skeletons: dict[str, set[str]] = {}
+        for word in brand_words:
+            skeletons.setdefault(phonetic_key(word), set()).add(word)
+        numbers: dict[str, set[str]] = {}
+        for m in active:
+            head = brand_key(m.medicine_name).split()[0] if brand_key(m.medicine_name) else ""
+            numbers.setdefault(head, set()).update(
+                re.findall(r"\d+(?:\.\d+)?", f"{m.medicine_name} {m.description or ''}"))
+        variant_latin = {latin for spoken, latin in SPOKEN_BRAND_WORDS.items() if latin in {"gold", "ultra", "footcare", "liquigel", "max"}}
+
+        def names_product(brand: str, after: str) -> bool:
+            if not after:
+                return False
+            if re.fullmatch(r"\d+(?:\.\d+)?", after) or after in self._STRENGTH_WORDS:
+                value = self._STRENGTH_WORDS.get(after, after)
+                return value in numbers.get(brand, set())
+            latin = SPOKEN_BRAND_WORDS.get(after, after.lower())
+            if latin in variant_latin:
+                return any(k.startswith(f"{brand} ") and latin in k.split() for k in keys)
+            letters = "".join(LETTER_NAMES.get(w) or _spelled_letters(w) or "\0" for w in after.split())
+            return "\0" not in letters and f"{brand} {letters}" in keys
+
+        words = text.split(" ")
+        for i, word in enumerate(words[:-1]):
+            token = word.strip(",।.?!")
+            if (word != token or len(token) < 4 or not re.fullmatch(r"[\u0900-\u097F]+", token)
+                    or token in _RUN_STOP_WORDS or token in SPOKEN_BRAND_WORDS or token in LETTER_NAMES):
+                continue
+            skeleton = phonetic_key(token)
+            if len(skeleton) < 3:
+                continue
+            near = {w for sk, ws in skeletons.items() if sk == skeleton for w in ws}
+            if len(near) != 1:
+                continue
+            brand = next(iter(near))
+            after = words[i + 1].strip(",।.?!")
+            two = " ".join(w.strip(",।.?!") for w in words[i + 1:i + 3]) if not words[i + 1].endswith((",", "।")) else ""
+            if names_product(brand, after) or (two and names_product(brand, two)):
+                words[i] = brand  # "एम्ब्लोडेक सी एच": two letter words
+        return " ".join(words)
+
+    def _strength_words_after_brand(self, text: str, keys: set[str]) -> str:
+        """"atorva बीस के 5 पत्ते" / "atorva gold बीस": the number word right
+        after the brand (and its variant word) is the strength, written as
+        digits. Only before के/की/का, so a count ("atorva बीस पत्ते") is left."""
+        heads = {k.split()[0] for k in keys if k}
+        words = "|".join(map(re.escape, self._STRENGTH_WORDS))
+        variants = "|".join(sorted({k.split()[-1] for k in keys if len(k.split()) > 1}, key=len, reverse=True))
+        pattern = re.compile(
+            rf"(?<!\S)({'|'.join(map(re.escape, sorted(heads, key=len, reverse=True)))})"
+            rf"((?:\s+(?:{variants}))?)\s+({words})(?=\s+(?:के|की|का)(?!\S))", re.IGNORECASE)
+        return pattern.sub(lambda m: f"{m.group(1)}{m.group(2)} {self._STRENGTH_WORDS[m.group(3)]}", text)
 
     def near_brand(self, text: str) -> tuple[str, str] | None:
         """A Devanagari word, said with a count or strength, that is one sound

@@ -164,6 +164,11 @@ _BOX_PACK = re.compile(r"(?<![A-Z])BOX(?:ES)?(?![A-Z])", re.IGNORECASE)
 _BOTTLE_PACK = re.compile(r"(?<![A-Za-z])(?:BOTT|BOTTLE|DROPS?)(?![A-Za-z])", re.IGNORECASE)
 
 
+_DIGIT_ORDINAL_WORDS = {"1": "पहला", "2": "दूसरा", "3": "तीसरा", "4": "चौथा", "5": "पांचवां",
+                        "6": "छठा", "7": "सातवां"}
+_DIGIT_ORDINAL = re.compile(r"(?<![\d.])([1-7])(?:ला|ली|रा|री|था|थी|वां|वाँ|ठा|ठी|st|nd|rd|th)(?=$|[\s,।.?!])")
+
+
 def default_unit_for(description: str | None) -> OrderUnit | None:
     """Natural unit when the caller gives only a number: strips for a tablet
     pack ("15'S", "1*S"), bottles for a syrup or suspension, else ask."""
@@ -443,6 +448,9 @@ class VoiceService:
 
         # Sarvam writes Hindi speech in Devanagari: brand words and spelled
         # letters ("एम्लोडेक एटी") are read in the catalogue's Latin spelling.
+        # Live call 2026-12-12: "1ला" (पहला) to a numbered question was not understood.
+        payload = payload.model_copy(update={"text": _DIGIT_ORDINAL.sub(
+            lambda m: _DIGIT_ORDINAL_WORDS[m.group(1)], payload.text)})
         latin = self.matching.latinize(payload.text)
         if latin != payload.text:
             payload = payload.model_copy(update={"text": latin})
@@ -946,6 +954,10 @@ class VoiceService:
         logger.info("voice.heard.number_dropped number=%s", number)
         return f"{before}{rest}"
 
+    def _one_brand_strength(self, value: str) -> bool:
+        owners = {brand_key(c.medicine_name) for c in self._strength_candidates(value)}
+        return len(owners) == 1
+
     def _normalize_heard(self, text: str) -> str:
         """Sarvam's ways of writing a phone order, put the way the parser expects.
 
@@ -958,6 +970,12 @@ class VoiceService:
         text = self._GLUED_DO_PATTE.sub("दो पत्ते", text)
         # Live call 2026-12-10: "डोलो 650 5 पत्ते" was written "22650 5 पत्ते".
         text = re.sub(r"(?<![\d.])22\s?650(?![\d.])", "डोलो 650", text)
+        # Live call 2026-12-12 (call 72): "20650 के 2 पत्ते". A 4-5 digit number
+        # whose last three digits are a strength only one brand has is that
+        # strength with sounds glued in front; the strength alone is offered
+        # as a yes/no (never added unasked).
+        text = re.sub(r"(?<![\d.])\d{1,2}(\d{3})(?![\d.])(?=\s+(?:के|की|का)(?!\S))",
+                      lambda m: m.group(1) if self._one_brand_strength(m.group(1)) else m.group(0), text)
         text = self._number_before_brand(text)
         text = self._strength_dash_count(text)
         text = self._spoken_hundreds_to_digits(text)
@@ -1808,6 +1826,14 @@ class VoiceService:
             if result and result.candidates and (
                     result.status in ("EXACT_MATCH", "STRICT_MATCH")
                     or self._clear_direct_add(query, part, result.candidates[0], quantity, unit)):
+                if normalize_text(result.candidates[0].medicine_name).split()[0].split("-")[0] == brand.lower().split("-")[0]:
+                    # Live call 2026-12-12 (call 72): "एम्ब्लोडेक 10" was taken as
+                    # AMLODAC 10, but "एम्ब्लोडेक एटी / सीएच / डी" in the same list
+                    # were lost. The matcher already heard this word as the brand,
+                    # so it is that brand in every item of the list.
+                    logger.info("voice.brand_check.heard_in_list brand=%s", brand)
+                    said = re.sub(rf"(?<!\S){re.escape(word)}(?=$|[\s,।.?!])", brand.lower(), text)
+                    return self.matching.latinize(said)
                 return None  # the matcher already takes this name with its count
         parts = [p.strip() for p in re.split(r"[,।]", text) if p.strip()]
         held = [p for p in parts if word in p]
@@ -3378,7 +3404,8 @@ class VoiceService:
             self._keep_open(state, pending, language)
             state.pending = question
             return self._add_picked(voice, state, question, choice, text, language)
-        by_variant = self._said_variant_pick(text, pending.candidates)
+        by_variant = self._said_variant_pick(text, pending.candidates) or self._plain_strength_pick(
+            text, pending.candidates)
         if by_variant is not None:
             # Live call 2026-12-11 18:45: "कोरबा गोल्ड 20 के 5 पत्ते" to the
             # ATORVA list is ATORVA GOLD 20, never ATORVA 20.
@@ -5216,6 +5243,21 @@ class VoiceService:
                     description=m.description, match_type="FUZZY_SUGGESTION")
         kept = [c for c in pool.values() if said <= set(normalize_text(c.medicine_name).split())]
         return kept or candidates
+
+    def _plain_strength_pick(self, text: str, candidates) -> MedicineMatchCandidate | None:
+        """Live call 2026-12-12: "20 के 5 पत्ते" to the ATORVA list fits ATORVA 20
+        and ATORVA GOLD 20. No variant word was said, so it is the plain one."""
+        if len(candidates) < 2 or self._said_variants(text):
+            return None
+        spoken = self._selection_attributes(text, candidates)
+        if not spoken.strengths:
+            return None
+        fitting = [c for c in candidates if strictly_matches(c, spoken)]
+        if len(fitting) < 2:
+            return None
+        base = min((brand_key(c.medicine_name) for c in candidates), key=len)
+        plain = [c for c in fitting if brand_key(c.medicine_name) == base]
+        return plain[0] if len(plain) == 1 else None
 
     def _said_variant_pick(self, text: str, candidates) -> MedicineMatchCandidate | None:
         """The one open choice that has the variant word said and fits the
